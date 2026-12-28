@@ -1,7 +1,3 @@
----
-title: "Hermes conversation storage: comparison with main's store"
----
-
 # Hermes conversation storage: comparison with main's store
 
 PR 2 of the storage stack ([#149566](https://github.com/NousResearch/hermes-agent/pull/149566)) adds a SQLite backend that runs the SQL `SessionDB` runs on main today. Two checks compared the backend with main's own store while it was built. The SQL map pairs every statement the backend executes with the statement on main it replaces. The comparison tests run one operation on the backend and on main's `SessionDB` and compare what each returns, raises and leaves in the database.
