@@ -20,12 +20,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check the site
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet markdown==3.11.5
+          "$RUNNER_TEMP/venv/bin/python" tools/site.py check
+
       # For PRs: deploy to /pr-N/ subdirectory
+      - name: Stage the preview
+        if: github.event_name == 'pull_request'
+        run: tools/push_pages.sh stage _site
       - name: Deploy PR preview
         if: github.event_name == 'pull_request'
         uses: rajyan/preview-pages@v1
         with:
-          source-dir: .
+          source-dir: _site
           pr-per-commit: "false"
           pr-comment: sticky
           branch-per-commit: "false"
@@ -34,27 +43,6 @@ jobs:
       - name: Deploy main to root
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: |
-          git config user.name github-actions[bot]
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-
-          # Save current content
-          TMPDIR=$(mktemp -d)
-          # Copy everything except .git and .github
-          rsync -a --exclude='.git' --exclude='.github' . "$TMPDIR/"
-
-          # Switch to gh-pages
-          git fetch origin gh-pages:gh-pages 2>/dev/null || true
-          git checkout gh-pages 2>/dev/null || git checkout --orphan gh-pages
-
-          # Clear root but preserve pr-* directories
-          find . -maxdepth 1 ! -name '.' ! -name '.git' ! -name 'pr-*' -exec rm -rf {} +
-
-          # Copy new content to root
-          rsync -a "$TMPDIR/" .
-          rm -rf "$TMPDIR"
-
-          git add .
-          if ! git diff --cached --quiet; then
-            git commit -m "Deploy main @ $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            git push origin gh-pages
-          fi
+          git config --global user.name github-actions[bot]
+          git config --global user.email 41898282+github-actions[bot]@users.noreply.github.com
+          tools/push_pages.sh deploy
