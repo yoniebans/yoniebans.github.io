@@ -156,6 +156,11 @@ def main():
                 assert code == 0, out
             code, out = site(root, "check")
             report(name, code == 0 if want is None else code == 1 and want in out and "Traceback" not in out, out[-600:])
+        for md in sorted(ROOT.glob("*/*.md")):
+            page = md.with_suffix(".html")
+            if page.exists():
+                fences, blocks = md.read_text().count("```") // 2, page.read_text().count("<pre>")
+                report(f"{md.name}: every fenced block is a code block", fences == blocks, f"{fences} fences, {blocks} code blocks")
         push_cases(Path(t))
     print("all cases pass" if not bad else f"{bad} failed")
     return 1 if bad else 0

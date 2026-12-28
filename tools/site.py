@@ -135,6 +135,8 @@ def feed(M):
 def appendix(p, name):
     import markdown
     text = (ROOT / p["slug"] / f"{name}.md").read_text()
+    # python-markdown reads a fence only at the start of a line, so move out the ones indented under a list item.
+    text = re.sub(r"^( +)```.*?^\1```$", lambda m: re.sub(f"(?m)^{m[1]}", "", m[0]), text, flags=re.M | re.S)
     body = markdown.markdown(text, extensions=["tables", "fenced_code", "toc", "sane_lists"])
     body = body.replace("<table>", '<div class="scroll"><table>').replace("</table>", "</table></div>")
     nav = (f'<nav class="top"><div class="in"><a class="home" href="../">All posts</a><b></b>'
