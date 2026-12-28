@@ -40,8 +40,9 @@ main.home,nav.home .in{max-width:920px}
 .appendix p,.appendix ul,.appendix ol{max-width:860px;margin:0 0 16px}
 .appendix pre{background:#ece6da;border-radius:8px;padding:14px 16px;overflow-x:auto}
 .appendix pre code{padding:0;background:none;overflow-wrap:normal}
-.scroll{overflow-x:auto;margin:18px 0}.scroll table{margin:0}.scroll td,.scroll th{min-width:110px}
-@media(max-width:700px){h1{font-size:32px}.posts li{grid-template-columns:1fr;gap:8px}.meta{display:flex;flex-wrap:wrap;gap:2px 12px}}
+.scroll{overflow-x:auto;margin:18px 0}.scroll table{margin:0}.scroll td,.scroll th{min-width:110px}.scroll code{overflow-wrap:normal}
+html{scroll-padding-top:60px}
+@media(max-width:700px){html{scroll-padding-top:0}nav.top{position:static}h1{font-size:32px}.posts li{grid-template-columns:1fr;gap:8px}.meta{display:flex;flex-wrap:wrap;gap:2px 12px}}
 </style></head><body>
 <nav class="top"><div class="in"><a class="home" href="../">All posts</a><b></b><a href="./">How Hermes stores conversations once callers hold stores</a><a href="compare.md">agent copy (compare.md)</a></div></nav>
 <main class="appendix">
@@ -543,35 +544,35 @@ main.home,nav.home .in{max-width:920px}
 <ol>
 <li>Put main and the restored tree side by side:</li>
 </ol>
-<p><code>bash
-   git worktree add ../hermes-main 5691c9fa47b16a546a5fa418a9e76fddcfbf2701
-   git worktree add ../hermes-compare 1f69d84800
-   cd ../hermes-compare</code></p>
+<pre><code class="language-bash">git worktree add ../hermes-main 5691c9fa47b16a546a5fa418a9e76fddcfbf2701
+git worktree add ../hermes-compare 1f69d84800
+cd ../hermes-compare
+</code></pre>
 <ol start="2">
 <li>Run the SQL map check (add <code>--json</code> for the machine-readable report):</li>
 </ol>
-<p><code>bash
-   scripts/run-in-hermes-env bash -c '"$__HERMES_TEST_PYTHON" persistence/sqlite/_sqlmap/check.py check --legacy ../hermes-main --branch .'</code></p>
+<pre><code class="language-bash">scripts/run-in-hermes-env bash -c '&quot;$__HERMES_TEST_PYTHON&quot; persistence/sqlite/_sqlmap/check.py check --legacy ../hermes-main --branch .'
+</code></pre>
 <ol start="3">
 <li>List the restored test files:</li>
 </ol>
-<p><code>bash
-   git diff --name-only 21b1cac614 1f69d84800 -- tests | grep '/test_[^/]*\.py$' &gt; ../compare-files.txt</code></p>
+<pre><code class="language-bash">git diff --name-only 21b1cac614 1f69d84800 -- tests | grep '/test_[^/]*\.py$' &gt; ../compare-files.txt
+</code></pre>
 <ol start="4">
 <li>Run them with main's store. <code>scripts/run_tests.sh</code> does not forward <code>HERMES_STATE_ORACLE_TREE</code>, so call the per-file runner it wraps, with the same clean environment and an absolute path:</li>
 </ol>
-<p><code>bash
-   scripts/run-in-hermes-env bash -c '
-     env -i PATH="$PATH" HOME="$HOME" TZ=UTC LANG=C.UTF-8 LC_ALL=C.UTF-8 \
-       PYTHONHASHSEED=0 PYTHONUTF8=1 \
-       HERMES_STATE_ORACLE_TREE="$(cd ../hermes-main &amp;&amp; pwd)" \
-       "$__HERMES_TEST_PYTHON" scripts/run_tests_parallel.py --file-retries 0 \
-       $(cat ../compare-files.txt)'</code></p>
+<pre><code class="language-bash">scripts/run-in-hermes-env bash -c '
+  env -i PATH=&quot;$PATH&quot; HOME=&quot;$HOME&quot; TZ=UTC LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+    PYTHONHASHSEED=0 PYTHONUTF8=1 \
+    HERMES_STATE_ORACLE_TREE=&quot;$(cd ../hermes-main &amp;&amp; pwd)&quot; \
+    &quot;$__HERMES_TEST_PYTHON&quot; scripts/run_tests_parallel.py --file-retries 0 \
+    $(cat ../compare-files.txt)'
+</code></pre>
 <ol start="5">
 <li>Run them without main's store, where every comparison case skips:</li>
 </ol>
-<p><code>bash
-   scripts/run_tests.sh $(cat ../compare-files.txt)</code></p>
+<pre><code class="language-bash">scripts/run_tests.sh $(cat ../compare-files.txt)
+</code></pre>
 <p>To compare with another commit of main, check that commit out as <code>../hermes-main</code> in step 1.</p>
 </main>
 </body></html>
