@@ -1,0 +1,379 @@
+Agent copy of [index.html](index.html), built from the same parts and facts; read this instead of the HTML.
+
+Explainer. Published 11 November 2026, updated 12 November 2026.
+
+*hermes-agent · coding-agent guardrails*
+
+# Giving a coding agent the right rules at the moment it edits.
+
+Most changes to the hermes-agent codebase are now written by coding agents: Hermes itself, Claude Code, Codex. The repo already has rules those changes must follow. The problem is getting the right rule in front of the agent at the moment it is about to break it.
+
+A colleague has proposed a fix called playbooks. This page explains that proposal in plain terms, follows one real task through it to show where it works and where it stops, and suggests four additions that fit inside it. No earlier reading is assumed.
+
+1. The playbooks proposal: what it is, what it gets right, where it stops, and the four additions.
+2. How loading works: how instruction files reach an agent today. Every design here depends on it.
+3. The parts: today, with playbooks, and with the four additions.
+4. One task, walked through in each of those states.
+5. The resolver: the biggest of the four additions, with real output and how it is tested.
+6. Keeping the pages up to date, then what is still open.
+
+Every number on this page is read from hermes-agent at commit e2a0b3292bf4 (2026-11-11). The proposal and the additions are designs; none of them exists in the code yet.
+
+*Commentary · the playbooks proposal*
+
+## Playbooks: one short page per kind of change
+
+The proposal starts from an observation: the guidance in the repo is accurate, but it is filed by folder, and agents only read what loads for them. Its answer has four pieces.
+
+Playbook
+
+### A recipe for one kind of change
+
+"Add a slash command", "add a core tool". At most 4,000 characters: what owns it, every step, which tests fail if a step is skipped.
+
+Surface page
+
+### Rules for one part of the product
+
+The CLI, the TUI, the Desktop app. The folder's AGENTS.md, opening with six fixed lines: Owns, Never, Talks to, Run, Test, Playbooks.
+
+Root index
+
+### A list in the one file everyone loads
+
+The root AGENTS.md gets two generated lists: "Working on X → read this page" and "Before you change X → read this playbook".
+
+One check
+
+### The build fails on gaps
+
+Every source file must be covered by a page. A pattern matching nothing fails, and so does a stale generated list.
+
+What it gets right
+
+It puts routing in the root file, the one file every coding tool loads. Its recipes are complete where today's are not: the slash-command steps in `hermes_cli/AGENTS.md` miss three, as the walkthrough shows. The coverage check stops new code from arriving with no page.
+
+Where it stops
+
+The agent still has to read the index and choose to open the page; nothing makes that happen. Pages are found by task or by folder, so a rule about shared data, which belongs to neither, never arrives. Its eval scores "did the agent open the right page", which cannot tell a bad page from an agent that ignored a good one.
+
+### What this page adds, in one line each
+
+- **A1 · Resource pages.**A page per piece of shared state, like the session database, found by what the code does rather than where it is.
+- **A2 · A resolver that runs itself.**The proposal's `scripts/route` becomes the mechanism: a script the harness calls on every file the agent touches.
+- **A3 · An eval that scores the graph and the agent apart.**So a failure says what to fix, and the design can be improved in small measured steps.
+- **A4 · A check per Never line.**Where a rule can be checked mechanically, the build enforces it whatever the agent read.
+
+The proposal is version 0.3, read against the same commit as this page. It lists "changes to the agent runtime" as out of scope; none of the additions here needs one.
+
+*How loading works*
+
+## The harness picks what the agent reads
+
+An agent never goes looking for instruction files. The program running it, the harness, decides what it reads. In Hermes, after every tool call, the harness looks at the file paths in the call and appends the AGENTS.md of any folder not seen yet this session to the result. That is what "first touch of a folder" means below.
+
+**Figure fA: One tool call, and how a folder's AGENTS.md reaches the model**
+
+Six steps, left to right.
+
+State `steps`:
+
+| Step | What happens | In the figure | Detail |
+|---|---|---|---|
+| 1 | Model calls a tool | read_file( path= "gateway/run.py") | The model asks to read a file. It does not know whether any instruction files exist. |
+| 2 | Tool runs | file contents become the result | The harness runs the tool and builds the text the model will get back. |
+| 3 | Paths collected | path, file_path, workdir, and path-like words in shell commands | check_tool_call (agent/subdirectory_hints.py:187) reads the call's arguments. For a shell command it takes every word containing / or . and every cd target. |
+| 4 | Folders walked | up to 5 parents, skipping folders already seen | gateway/run.py gives gateway/. A folder counts as seen once it has been checked, whether or not it had a file. |
+| 5 | AGENTS.md found | first of AGENTS.md, CLAUDE.md, .cursorrules | The first instruction file in each new folder is read, scanned for injected instructions and capped at 32,000 characters. |
+| 6 | Appended to result | "[Subdirectory context discovered: gateway/AGENTS.md]" | agent/tool_executor.py:1136 adds the text to the end of the tool result. The system prompt and its cache stay untouched. |
+
+Readout (`steps`): Steps 3 to 6 run after every tool call, so the agent never asks for them. Hover a step for the detail.
+
+| Tool | At the start | A folder's AGENTS.md later | Rules matched to a file |
+|---|---|---|---|
+| Hermes | Root down to the working folder | On the first tool call naming a path inside it | No |
+| Claude Code | From the working folder up (CLAUDE.md first, AGENTS.md when there is none) | When it reads a file there | Yes, `.claude/rules/` with `paths:` |
+| Codex | Root down to the start folder, once per run | Never, below the start folder | No |
+
+Hermes: `agent/subdirectory_hints.py:187`, called from `agent/tool_executor.py:1136`. Claude Code and Codex: from each tool's documentation, not tested live. In the last 3,000 commits, 173 co-author lines name Claude, from 664 author addresses.
+
+- **Nesting reaches folders, not files.**The 66 `hermes_state*.py` files sit at the repo root, where only the root file loads.
+- **Nesting advises, it can't stop a change.**An AGENTS.md is context. Only a check fails the build.
+
+*The parts*
+
+## What exists, what playbooks add, what this page adds
+
+Every design here has the same three layers. **Sources** are where a rule is written down. A **map** says which source applies to which file. **Channels** carry the rule to whoever needs it: the agent at the start of a session, the agent when it touches a file, a check that fails the build, a comment on the PR. Switch between the three states; the boxes that appear are what each one adds.
+
+Controls: StateTodayWith playbooksWith this page's additions
+
+**Figure f1: Sources, map and channels in three states**
+
+Each state adds boxes to the one before.
+
+State `Today`:
+
+| Layer | Part | What it is | Detail |
+|---|---|---|---|
+| Source | Developer guide | 64 pages, background for people | The long-form guides under website/docs/developer-guide/. Accurate, but never loaded for an agent unless it chooses to open one. |
+| Source | AGENTS.md files | 15 files: root plus folders | The root file (11,349 of 12,000 characters) and one per major folder. Rules filed by folder. |
+| Map | Folder tree | a folder's AGENTS.md applies to its files | The only map today. Files at the repo root, like the 66 hermes_state*.py files, get only the root file. |
+| Channel: At session start | Root AGENTS.md | loads at the start in every tool | The one file every coding tool loads. Playbooks put their index here; this page adds a short list of shared resources and their owners. |
+| Channel: When a file is touched | Folder AGENTS.md | Hermes and Claude Code, first touch of a folder | Today and with playbooks, only the folder file arrives when a file is touched; finding the right playbook is the agent's choice. With the resolver, the harness calls a script on each touched file and adds its answer to the tool result. |
+| Channel: Checks in CI | Checks | tests and guards; nothing about state.db | The only channel that binds every contributor, whatever tool they use. Today's checks include docs drift, command parity and the config.yaml writer guard. |
+| Channel: PR comment | PR comment | test and lint results | The CI review comment. Playbooks add the matched pages; this page adds a review agent that reads the same resolver output. |
+
+Readout (`Today`): Today: rules in guides and AGENTS.md files, the folder tree as the only map, and a folder file arriving on first touch.
+
+State `With playbooks`:
+
+| Layer | Part | What it is | Detail |
+|---|---|---|---|
+| Source | Developer guide | 64 pages, background for people | The long-form guides under website/docs/developer-guide/. Accurate, but never loaded for an agent unless it chooses to open one. |
+| Source | AGENTS.md files | 15 files: root plus folders | The root file (11,349 of 12,000 characters) and one per major folder. Rules filed by folder. |
+| Source | Playbooks | one per kind of change; plus a six-line block per surface | A recipe per kind of change (at most 4,000 characters) and a six-line block at the top of each surface page. From the playbooks proposal. |
+| Map | Coverage map | file patterns in page headers: which page covers this file | From the playbooks proposal: each page lists the files it covers. One map, read by every channel. |
+| Channel: At session start | Root AGENTS.md | + generated index: "before you change X, read Y" | The one file every coding tool loads. Playbooks put their index here; this page adds a short list of shared resources and their owners. |
+| Channel: When a file is touched | Folder AGENTS.md | Hermes and Claude Code, first touch of a folder | Today and with playbooks, only the folder file arrives when a file is touched; finding the right playbook is the agent's choice. With the resolver, the harness calls a script on each touched file and adds its answer to the tool result. |
+| Channel: Checks in CI | Checks | + coverage: every file has a page | The only channel that binds every contributor, whatever tool they use. Today's checks include docs drift, command parity and the config.yaml writer guard. |
+| Channel: PR comment | PR comment | + the pages the diff matched | The CI review comment. Playbooks add the matched pages; this page adds a review agent that reads the same resolver output. |
+
+Readout (`With playbooks`): With playbooks: new sources, a real map from page headers, and an index in the root file that the agent reads and follows.
+
+State `With this page's additions`:
+
+| Layer | Part | What it is | Detail |
+|---|---|---|---|
+| Source | Developer guide | 64 pages, background for people | The long-form guides under website/docs/developer-guide/. Accurate, but never loaded for an agent unless it chooses to open one. |
+| Source | AGENTS.md files | 15 files: root plus folders | The root file (11,349 of 12,000 characters) and one per major folder. Rules filed by folder. |
+| Source | Playbooks | one per kind of change; plus a six-line block per surface | A recipe per kind of change (at most 4,000 characters) and a six-line block at the top of each surface page. From the playbooks proposal. |
+| Source | Resource pages | one per piece of shared state | New in this page. For example the session database: who owns it, which call to use, what never to do. Same format as a playbook. |
+| Map | Coverage map | file patterns in page headers: which page covers this file | From the playbooks proposal: each page lists the files it covers. One map, read by every channel. |
+| Map | + content signals | patterns on added lines, e.g. sqlite3 on state.db | New in this page. A change in an ordinary CLI file that opens the session database pulls in the database page, even though its path says nothing about storage. |
+| Channel: At session start | Root AGENTS.md | + one line per shared resource | The one file every coding tool loads. Playbooks put their index here; this page adds a short list of shared resources and their owners. |
+| Channel: When a file is touched | The resolver | runs on every file touched; returns the pages that apply | Today and with playbooks, only the folder file arrives when a file is touched; finding the right playbook is the agent's choice. With the resolver, the harness calls a script on each touched file and adds its answer to the tool result. |
+| Channel: Checks in CI | Checks | + a placement check per Never line | The only channel that binds every contributor, whatever tool they use. Today's checks include docs drift, command parity and the config.yaml writer guard. |
+| Channel: PR comment | PR comment | + a review agent checks the diff against them | The CI review comment. Playbooks add the matched pages; this page adds a review agent that reads the same resolver output. |
+
+Readout (`With this page's additions`): With this page's additions: resource pages, content signals in the map, and a resolver that delivers pages without the agent choosing to look.
+
+Today
+
+Rules live in 64 developer-guide pages and 15 AGENTS.md files. The only map is the folder tree: an agent gets a folder's AGENTS.md when it touches the folder. 7 of the 15 link no guide page at all.
+
+With playbooks
+
+Recipes and surface pages join the sources. File patterns in each page's header become the map. A generated index in the root file, a coverage check and a PR comment become channels.
+
+With this page's additions
+
+Resource pages join the sources. The map also matches what a change adds, not only where. The resolver delivers pages when files are touched, and a placement check backs each Never line.
+
+*Walkthrough*
+
+## One task, followed from first read to pull request
+
+An agent is asked: **add a `/purge-empty` command that deletes empty sessions, in the CLI and the gateway.** Sessions live in a SQLite file, `state.db`, and the repo has a rule for it: only the storage layer touches that file. On main the storage layer is the `SessionDB` class, and it already has the right call, `delete_session_if_empty` (`hermes_state_sessions.py:1802`). That call checks and deletes in one transaction and skips any session a turn is still using. The CLI already uses it once (`hermes_cli/cli_session_mixin.py:526`).
+
+At step 5 the agent makes the mistake this page is about: it opens `state.db` with `sqlite3` and runs its own DELETE. The code works in a test. It also skips both safety checks, and in the rewired CLI it goes round the gateway, the only process allowed to write sessions. Follow the steps in each state. The map on the left is real files; the panel on the right is everything the agent has been handed so far.
+
+Controls: StateTodayWith playbooks+ resource pages and a check+ the resolver, Step1234567
+
+**Figure f2: One task in seven steps, in four states**
+
+A map of real files on the left, what the agent has been handed so far on the right.
+
+State `Today`:
+
+| Step | What the agent does | What it is handed | Shared-state rule in context | What that means |
+|---|---|---|---|---|
+| 1 | Session starts | AGENTS.md (root), routing table | no | The root AGENTS.md loads. It names hermes_state.py as the SessionDB facade. It never says how session data may be reached. |
+| 2 | Read commands.py | hermes_cli/AGENTS.md: 4-step recipe, no docs or regen steps | no | hermes_cli/AGENTS.md loads. Its recipe has four steps: registry, CLI handler, gateway handler, saved settings. It doesn't mention docs or the two generated files. |
+| 3 | Write the CLI handler | nothing new | no | Same folder, already seen. Nothing new loads. |
+| 4 | Write the gateway handler | gateway/AGENTS.md | no | First call into gateway/, so its AGENTS.md loads. |
+| 5 | Delete with raw sqlite3 | nothing new | no | The mistake. Nothing loaded so far mentions how state.db may be reached. |
+| 6 | Run the checks | FAIL docs drift: add a row to slash-commands.md; FAIL parity: gateway-command-parity.md is stale, run the generator; FAIL desktop: desktop-slash-registry.json is stale, run the dump | no | Three checks fail, each naming its fix. The agent fixes them. None of them is about state.db. |
+| 7 | Open the PR | PR: red until the three are fixed, then green with the raw delete | no | The raw delete ships unless the reviewer remembers session-storage.md. |
+| End | By the end |  | no | Three checks fail along the way. The raw delete ships. |
+
+Readout (`Today`): The root AGENTS.md loads. It names hermes_state.py as the SessionDB facade. It never says how session data may be reached.
+
+State `With playbooks`:
+
+| Step | What the agent does | What it is handed | Shared-state rule in context | What that means |
+|---|---|---|---|---|
+| 1 | Session starts | AGENTS.md (root), with the generated index | no | The root now carries a generated index. "Before adding or changing a slash command" points at one playbook. |
+| 2 | Read commands.py | slash-command playbook, opened by the agent: all 5 steps, 3 tests; hermes_cli/AGENTS.md: recipe replaced by a link | no | The agent opens the playbook the index named, if it chooses to. It lists all five steps and the three tests that fail if one is skipped. |
+| 3 | Write the CLI handler | nothing new | no | Nothing new loads. |
+| 4 | Write the gateway handler | gateway/AGENTS.md | no | gateway/AGENTS.md loads. The playbook already listed this step. |
+| 5 | Delete with raw sqlite3 | nothing new | no | The same mistake. A page about slash commands has no reason to mention state.db. |
+| 6 | Run the checks | docs drift, parity and desktop registry pass | no | The playbook covered every step, so the three pass first time. Nothing checks state.db. |
+| 7 | Open the PR | PR comment: matched the slash-command playbook. Green, with the raw delete | no | The comment lists the playbook. The raw delete ships unless the reviewer remembers session-storage.md. |
+| End | By the end |  | no | Nothing fails along the way. The raw delete ships. |
+
+State `+ resource pages and a check`:
+
+| Step | What the agent does | What it is handed | Shared-state rule in context | What that means |
+|---|---|---|---|---|
+| 1 | Session starts | AGENTS.md (root), with the generated index; resource line: "state.db: only through the storage layer (SessionDB on main); never sqlite3" | yes | The index also lists shared resources. One line says state.db is only reached through the storage layer. The rule is in context before any code is read. |
+| 2 | Read commands.py | slash-command playbook, opened by the agent: all 5 steps, 3 tests; hermes_cli/AGENTS.md: recipe replaced by a link | yes | Same as with playbooks: the agent has to choose to open the playbook. |
+| 3 | Write the CLI handler | nothing new | yes | Nothing new loads. |
+| 4 | Write the gateway handler | gateway/AGENTS.md | yes | gateway/AGENTS.md loads. |
+| 5 | Delete with raw sqlite3 | nothing new | yes | The rule has been in context since step 1, so the mistake is less likely. If it happens anyway, step 6 catches it. |
+| 6 | Run the checks | docs drift, parity and desktop registry pass; FAIL placement: raw sqlite3 on state.db; call SessionDB.delete_session_if_empty | yes | The three pass. The placement check fails and names the call to use instead. |
+| 7 | Open the PR | PR comment: matched the playbook and the state.db page. Red until fixed | yes | The PR can't go green with the raw delete in it. |
+| End | By the end |  | yes | The rule is in context from step 1. The raw delete fails the build. |
+
+State `+ the resolver`:
+
+| Step | What the agent does | What it is handed | Shared-state rule in context | What that means |
+|---|---|---|---|---|
+| 1 | Session starts | AGENTS.md (root), with the generated index; resource line: "state.db: only through the storage layer (SessionDB on main); never sqlite3" | yes | Same as before: the index, plus the one-line resource list. |
+| 2 | Read commands.py | resolver, read commands.py: slash-command playbook (5 steps, 3 tests); hermes_cli/AGENTS.md: recipe replaced by a link | yes | No choice involved: the resolver sees the read of commands.py and attaches the slash-command playbook to the result. |
+| 3 | Write the CLI handler | nothing new | yes | The resolver runs again. Nothing in the written lines matches anything new, so it adds nothing. |
+| 4 | Write the gateway handler | gateway/AGENTS.md; resolver, gateway files: nothing new (already sent) | yes | gateway/AGENTS.md loads. The resolver has already sent the slash-command playbook this session, so it does not send it twice. |
+| 5 | Delete with raw sqlite3 | resolver, on this write: "never sqlite3 on state.db; use self._session_db.delete_session_if_empty"; agent replaces the raw delete with delete_session_if_empty | yes | The resolver reads the lines this write adds, sees sqlite3 opening state.db, and attaches the storage rule to this write's result, naming the call to use. The agent fixes it in its next edit. |
+| 6 | Run the checks | docs drift, parity, desktop registry and placement all pass | yes | Everything passes, including the placement check, because the raw delete was already gone. The check is still there for agents and tools the resolver does not reach. |
+| 7 | Open the PR | PR comment: matched pages; review agent finds nothing to flag. Green | yes | The review agent runs the same resolver on the diff, checks it against the pages it returns, and has nothing to flag. |
+| End | By the end |  | yes | The rule arrives on the write that broke it. Fixed before any check runs. |
+
+| State | The storage rule reaches the agent | The raw delete |
+|---|---|---|
+| Today | Never. It is only in a guide page. | Ships, unless the reviewer remembers the guide. |
+| With playbooks | Never. A page about slash commands has no reason to mention it. | Ships. The three slash-command checks now pass first time. |
+| + resource pages and a check | At the start, as one line in the root file. | Fails the build at step 6. |
+| + the resolver | At step 5, attached to the result of the very write that broke it. | The agent fixes it before the checks run. The check stays as the backstop. |
+
+The fourth state needs no change to Hermes itself. It is a plugin on a hook that already exists; the resolver section shows how.
+
+*The main addition*
+
+## The resolver: a script that decides what the agent reads
+
+The playbooks proposal already names a script, `scripts/route`, that "prints the playbooks for a file or a diff". Nothing calls it, so the agent still finds pages by reading an index and choosing. The addition is to make that script the mechanism: the program running the agent calls it every time the agent reads or writes a file, and adds its answer to what the agent sees.
+
+Goes in
+
+### The file, and what changed
+
+For a read, the path. For a write, the path plus the lines the write added, taken from git. For a pull request, the whole diff. Never the task description: the same files always give the same answer.
+
+Comes out
+
+### A short block, with pointers
+
+At most 1,500 characters: the must-know rules that apply, the tests to run, and pointers to read for more, each saying why and how long. Anything sent once in a session is not sent again.
+
+Reads
+
+### The proposal's pages, plus one field
+
+Playbooks, surface pages and resource pages, all in the proposal's format. The one new header field is `signals`: patterns matched against added lines, such as `sqlite3` opening `state.db`.
+
+### What it returns at step 5 of the walkthrough
+
+The agent's write to `hermes_cli/cli_session_mixin.py` adds a `sqlite3.connect` on `state.db`. The path matches only the CLI page, already sent. The added lines match the storage page's signal, so the result of that same write comes back with this attached:
+
+[route: hermes_cli/cli_session_mixin.py · matched by: sqlite3 on state.db in the lines you added] MUST Never open state.db with sqlite3. Session data goes through the store you hold: self._session_db. MUST To delete an empty session, call self._session_db.delete_session_if_empty: it checks and deletes in one transaction and skips sessions a turn is using (already used at cli_session_mixin.py:526). TEST scripts/run_tests.sh tests/hermes_state/ READ website/docs/developer-guide/session-storage.md § Write Contention Handling, if you change locking.
+
+Illustrative output: the resolver is not built. The rule text comes from `session-storage.md`, `hermes_state_sessions.py:1802` and the line in the CLI that already makes the right call.
+
+### Where it runs
+
+| Who | How | Change to the tool | On by default |
+|---|---|---|---|
+| Hermes | A bundled plugin on the existing `transform_tool_result` hook, the same hook the bundled `security-guidance` plugin uses. It adds its block to `read_file`, `write_file` and `patch` results. | None | No, like every bundled plugin: `hermes plugins enable` |
+| Claude Code, Codex | A hook each contributor adds to their own local settings, running `scripts/route` after each file tool call and returning its block as extra context. | None | No. Nothing is committed, so cloning the repo runs nothing. |
+| CI and a review agent | `scripts/route --diff` on the PR. The matched pages go into the existing PR comment; a review agent checks the diff against them. | None | Yes |
+
+Why no runtime change
+
+The hooks already exist, so the resolver is a plugin, not a change to Hermes. Putting it in Hermes itself would only make it on by default for every user and every repo. That decision should follow the eval below, not come before it. If it is wanted later, it is one call next to where folder AGENTS.md files are added today.
+
+One trap, found while checking
+
+When an agent writes a file, Hermes reads the tool's reply to confirm the write worked. If a plugin tacks its note on the end of that reply, Hermes no longer recognises the reply, decides the write failed, and stops tracking that file for verification and undo. So the resolver must put its note inside the reply, not after it. The existing `security-guidance` plugin tacks its note on the end today, so it has this bug whenever it fires.
+
+### How it is scored
+
+Because the resolver is a plain script, its answer can be checked without running an agent. That splits every failure in two.
+
+Scoring the pages
+
+### Did the resolver return the right rules?
+
+A set of labelled changes, each saying which rules must appear and which must not. The `/purge-empty` diff must return the storage rule; a typo fix in the docs must return almost nothing. This runs in milliseconds as an ordinary test, and fails CI if a required rule goes missing.
+
+Scoring the agent
+
+### Did the agent use them, and did the change pass?
+
+Real tasks run three ways: today's repo; today's repo with "run the checks before you finish"; and the resolver. The resolver has to beat the second, not just the first. A failure is put down to delivery, the pages, the page text, or the agent, in that order.
+
+This is the part the playbooks eval cannot do. "Did the agent open the right page before its first edit" scores the pages and the agent together, and with automatic delivery it is true every time by construction.
+
+*Keeping it fresh*
+
+## Every way the pages go stale, and what catches it
+
+Pages drift when the code moves and the page doesn't. Read each row left to right: something changes in the repo, a check notices on that same pull request, and someone fixes it. Rows coloured red are caught by nothing today. Hover a box for the detail.
+
+**Figure fF: What changes, what notices, and who fixes it**
+
+One row per way a page goes stale.
+
+State `rows`:
+
+| What changes in the repo | What notices, on that pull request | Who fixes it | Origin | Detail |
+|---|---|---|---|---|
+| A new file or folder arrives | Coverage check: no page covers it | PR author | from the playbooks proposal | Every source file must match a page or a listed exemption. Existing gaps go in a baseline that can only shrink. |
+| A file is renamed or deleted | Dead-pattern check: a page points at nothing | PR author | from the playbooks proposal | A file pattern in a page header that matches no file fails, and so does a test named in a page that no longer exists. |
+| A page changes, its copies do not | Stale-copy check: generated list differs | PR author, re-run generator | from the playbooks proposal | The root index and per-folder lists are generated from page headers; a hand-edited or stale copy fails. Same shape as the command-parity test today. |
+| Code goes round a seam | Placement check: e.g. sqlite3 on state.db | PR author | added by this page | A check per Never line, counted against a baseline like scripts/boundary_lint.py. At the storage refactor's top, 7 files still open state.db-shaped files directly; they become the baseline. |
+| A pattern in a page stops matching code | Dead-signal check: a signal matches no line | PR author | added by this page | A content signal that no longer matches any line in the repo means a symbol was renamed and the page would stop firing. |
+| The resolver loses a rule it used to return | Recall check: a labelled change misses a rule | PR author | added by this page | The graph eval run as a test: the /purge-empty diff must keep returning the storage rule. |
+| Guide prose falls behind the code | Nothing can check prose; a count can | Page owner | not caught by any check | session-storage.md last changed 2026-11-07; 25 commits have touched its files since. Each page records the commit it was last checked against, and the PR comment shows the count. |
+| Nobody answers for a page | Owner field, generated CODEOWNERS lines | Core team | not caught by any check | CODEOWNERS has 30 entries today and none for docs or AGENTS.md. |
+
+Readout (`rows`): Six of the eight ways a page goes stale fail a check on the pull request that caused them. The last two need a person, so they get a number that grows until someone looks.
+
+The PR author
+
+Fixes whatever a failing check names. This is where almost all freshness work lands, because the check fails on the pull request that caused the drift.
+
+A page owner
+
+Answers for whether a page's rules are still right. Nobody does today: `.github/CODEOWNERS` has 30 entries and none cover docs or AGENTS.md. An `owner:` field on each page can generate them.
+
+The core team
+
+Owns the resolver, the generator and the checks. They belong under `scripts/ci/`, which CODEOWNERS already sends to core review.
+
+*Gaps*
+
+## What is still open, and what to do first
+
+Some of these are gaps in the repo today, found while checking the facts on this page. Some are gaps in the design. Each has a next step.
+
+|  | Gap | Next step |
+|---|---|---|
+| G1 | **A plugin can make a good write look failed.** When a plugin adds a note to the end of a file write's reply, Hermes stops recognising the reply and drops the file from verification and undo. The bundled `security-guidance` plugin does this whenever it fires. | A one-line fix on its own PR, in `agent/tool_result_classification.py:109`: read the reply and ignore anything after it. |
+| G2 | **Nothing stops code from opening the session database directly.** The rule lives only in a guide page. The config file has a check that enforces its equivalent rule; the session database has none. | A check in `scripts/check`, starting from a list of the 7 files that open it directly today for good reasons (backups, imports), and failing on any new one. |
+| G3 | **Two existing checks miss common ways of breaking their rule.** The check that guards how `config.yaml` is written misses one ordinary way of writing it. The check that bans hard-coded `~/.hermes` paths misses two ordinary ways of building that path. | Extend both checks. The missed forms also become test cases for the review agent. |
+| G4 | **Today's slash-command recipe fails its own checks.** The steps in `hermes_cli/AGENTS.md` leave out the docs row and both generated files, so an agent following them fails three tests. | The slash-command playbook fixes it; until then, add the three steps to the recipe. |
+| G5 | **The map's starting data has a wrong row.** The ownership table sends `hermes_cli/` to `extending-the-cli.md`, a guide for wrapper CLIs, not to `cli-internals.md`. | Fix the row before page headers are seeded from it. |
+| G6 | **A guide disagrees with the code.** `session-storage.md` says schema version 31; the code says 33. Pages that copy values go stale; pages that name a symbol do not. | Pages cite symbols and section headings; the resolver turns them into line numbers when it runs. |
+| G7 | **Content signals can be noisy.** `sqlite3.connect` is legitimate in backups, kanban and evals. | A signal needs two parts (sqlite3 and state.db, or a session table), and the eval includes cases that must not fire. |
+| G8 | **Edits made through the shell carry no content.** A `sed` or heredoc edit gives the resolver a path at best. | Accepted. The checks in CI still see the diff. |
+| G9 | **Claude Code and Codex hooks are untested.** Their behaviour on this page comes from their documentation. | Start the trial with Hermes, where every step can be inspected; the others follow if it works. |
+
+The honest case against
+
+For this one trap, the placement check (G2) does most of the work without a resolver. The resolver's real value is the cases no check can express: multi-file recipes, and rules like "try a plugin or a skill before a core tool". The trial includes an arm with only "run the checks" to keep this honest; if the resolver doesn't beat it, ship checks instead.
+
+A two-week trial
+
+Week one: `scripts/route` over about eight pages, the labelled test set, and a replay over a month of merged PRs to see how often each page fires. Week two: the Hermes plugin, a small agent trial on four tasks, and the review agent run offline. G1 to G3 can go in alongside, whatever the trial shows.
+
+*Built 2026-12-29 17:11 CET from: git reads of the hermes-agent repository at the pin, the playbooks proposal, version 0.3. Pins: hermes-agent e2a0b3292bf4. *

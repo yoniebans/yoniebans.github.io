@@ -1,4 +1,6 @@
-Agent copy of [the page](index.html), built from the same parts and facts; read this instead of the HTML.
+Agent copy of [index.html](index.html), built from the same parts and facts; read this instead of the HTML.
+
+Report. Published 20 November 2026.
 
 # Black-box tests and battery: the storage refactor, before and after the merge
 
@@ -386,4 +388,4 @@ From outside, main behaves the same after the merge: no black-box case broke, ex
 
 **Not covered:** catalog plugins (3 broke after the merge on imports the refactor removed, all fixed since on main), macOS and Windows, a battery run on a main that includes the read fix, and the recorded-output differences not yet read one by one.
 
-*Built 2026-11-20 12:44 CET from: black-box test results recounted per case, scripted-model battery run files (two runs per tree), real-model battery run files, development-time compare results, git reads of the hermes-agent repository. Pins: main before the merge 065f5abbb3, after 9dbaa77c4c. Files and GitHub read 2026-11-20 11:35 CET.*
+*Built 2026-12-29 17:11 CET from: black-box test results recounted per case, scripted-model battery run files (two runs per tree), real-model battery run files, development-time compare results, git reads of the hermes-agent repository. Pins: main before the merge 065f5abbb3, after 9dbaa77c4c. Forge and files read 2026-11-20 11:35 CET.*
