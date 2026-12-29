@@ -33,5 +33,13 @@
         "compare"
       ]
     }
+  ],
+  "retired": [
+    {
+      "slug": "hermes-architecture",
+      "title": "The Hermes Architecture site is retired",
+      "text": "It described Hermes v0.16.0, and Hermes has changed too much since for it to be a guide. Its source is still on GitHub.",
+      "link": "https://github.com/yoniebans/hermes-architecture"
+    }
   ]
 }

@@ -38,6 +38,15 @@ def entry(root, **change):
     f.write_text(json.dumps(M))
 
 
+def retire(root, *none, **change):
+    f = root / "posts.json"
+    M = json.loads(f.read_text())
+    M["retired"][0].update(change)
+    if none:
+        M["retired"] = []
+    f.write_text(json.dumps(M))
+
+
 NEW = """<!doctype html><html><head><title>New</title><meta name="description" content="What it says."></head><body>
 <nav class="top"><a href="../">All posts</a><a href="agent-copy.txt">agent copy</a></nav>
 <div class="post-head" data-nofact><p><span class="kind">Essay</span>. Published 1 December 2026.</p></div><h1>New</h1>EXTRA</body></html>"""
@@ -86,6 +95,21 @@ CASES = [
     ("empty page of an older post", lambda r: (r / "agent-guardrails" / "index.html").write_text(""), False, "without content"),
     ("date without hyphens", lambda r: entry(r, published="20261120"), False, "is not a YYYY-MM-DD date"),
     ("slug with an ampersand", lambda r: entry(r, slug="a&b"), False, "lowercase words"),
+    ("slug that starts like a preview", lambda r: entry(r, slug="pr-12-lessons"), False, "kept for previews"),
+    ("slug is a number", lambda r: entry(r, slug=7), False, "must be text"),
+    ("retired address that is also a post", lambda r: retire(r, slug="agent-guardrails"), False, "retired and still a post"),
+    ("retired address outside the site", lambda r: retire(r, slug="../escape"), False, "lowercase words"),
+    ("retired address of the tools", lambda r: retire(r, slug="tools"), False, "kept for previews or"),
+    ("retired link is a number", lambda r: retire(r, link=7), False, "link must be text"),
+    ("old page left at a retired address", lambda r: (r / "hermes-architecture" / "old.html").write_text("x"), False, "holds only its page"),
+    ("ordinary numbers", lambda r: new_post(r, "<p>A 10,000-line file, 0.005-second steps, 007-style names.</p>"), True, None),
+    ("stylesheet and style in capitals", lambda r: new_post(r, "<STYLE>@import 'https://f.example.com';</STYLE>"), True, "CSS loads"),
+    ("drawing that loads an image", lambda r: new_post(r, '<svg><image href="https://example.com/x.png"/></svg>'), True, "from the network"),
+    ("retired address without a text", lambda r: retire(r, text=""), False, "lacks text"),
+    ("retired page edited by hand", lambda r: edit(r / "hermes-architecture" / "index.html", "retired", "alive"), False, "hermes-architecture/index.html: not what"),
+    ("retired page taken out of the list", lambda r: retire(r, None), True, "hermes-architecture/: has pages"),
+    ("network image in capital CSS", lambda r: new_post(r, '<p style="background:URL(//example.com/x.jpg)">x</p>'), True, "CSS loads"),
+    ("tracker items in the plural", lambda r: new_post(r, "<p>Found in bugs 032, 034.</p>"), True, "private text"),
     ("no posts", lambda r: (r / "posts.json").write_text('{"site": {}, "posts": []}'), False, "needs a site block"),
     ("post is not an object", lambda r: (r / "posts.json").write_text('{"site": {}, "posts": [null]}'), False, "must be an object"),
     ("title is a number", lambda r: entry(r, title=7), False, "lacks title"),
@@ -98,7 +122,7 @@ CASES = [
      True, None),
     ("poster from the network", lambda r: new_post(r, '<video poster="https://example.com/x.jpg"></video>'), True, "from the network"),
     ("stylesheet file", lambda r: new_post(r, '<link rel="stylesheet" href="../tools/site.css">'), True, "links a script or stylesheet"),
-    ("slug that names a preview", lambda r: entry(r, slug="pr-25"), False, "pull request preview"),
+    ("slug that names a preview", lambda r: entry(r, slug="pr-25"), False, "kept for previews"),
     ("appendix over the post itself", lambda r: ((r / "storage-refactor-verified" / "index.md").write_text("# x\n"), entry(r, appendices=["index"])),
      False, "appendix 'index' needs"),
     ("appendix taken out, page left", lambda r: (r / "posts.json").write_text((r / "posts.json").read_text().replace('"coverage",', "")),

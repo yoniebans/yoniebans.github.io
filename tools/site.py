@@ -2,12 +2,13 @@
 """Build and check the generated parts of the site from posts.json, the register of every post.
 
     uv run --no-project --with markdown==3.11.5 python tools/site.py build
-        writes index.html, feed.xml and each post's appendix pages
+        writes index.html, feed.xml, each post's appendix pages and the pages of retired addresses
     uv run --no-project --with markdown==3.11.5 python tools/site.py check
         exits 1 and lists every problem; CI runs it before a deploy
 
 A post is a folder named by its slug, holding index.html and agent-copy.txt, both written by the /site build from the
 same posts.json entry. A post's "appendices" are markdown files in its folder, rendered here to .html beside them.
+"retired" lists addresses that other sites still link to; each gets a short page saying what happened to it.
 Never edit a generated file by hand.
 """
 import datetime
@@ -21,15 +22,12 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 KINDS = ("Essay", "Explainer", "Report")
-# Posts published before the shared build. Each leaves this set when it is rebuilt; check() refuses a name that could.
-NOT_REBUILT = {"storage-refactor-verified", "agent-guardrails", "hermes-storage"}
-# Folders that are served but hold no posts. They are not checked.
-UNLISTED = {"atlas", "commons"}
 # Never served; push_pages.sh leaves out the same two.
 NOT_SERVED = {".git", ".github", "tools"}
 # Paths and item names from the owner's machine. The /site build refuses more, by name.
 PRIVATE = re.compile(r"(?<!\w)/(?:Users|home)/\w+|~/\.hermes/data|~/(?:work|source)/|@session:"
-                     r"|\b(?:specs|bugs|reviews)/\d{3}-[\w-]+|\b(?:[Ss]pec|[Bb]ug|[Rr]eview) \d{3}\b|\blocal-[0-9a-f]{16,}")
+                     r"|\b(?:specs|bugs|reviews)/\d{3}-[\w-]+|\b(?:[Ss]pec|[Bb]ug|[Rr]eview) \d{3}\b|\blocal-[0-9a-f]{16,}"
+                     r"|\b(?:[Ss]pecs|[Bb]ugs|[Rr]eviews) 0\d\d\b|(?<![\w,.-])0\d\d-[a-z]\w*-[\w-]+")
 e = html.escape
 
 
@@ -46,13 +44,22 @@ def register_problems(M):
     out += [f"posts.json: site lacks {k}" for k in ("title", "url", "description") if blank(M["site"], k)]
     if not all(isinstance(p, dict) for p in M["posts"]):
         return out + ["posts.json: every post must be an object"]
+    retired = M.get("retired") or []
+    if not isinstance(retired, list) or not all(isinstance(r, dict) for r in retired):
+        return out + ["posts.json: retired must be a list of addresses, each with slug, title and text"]
+    out += [f"posts.json: retired {r.get('slug')!r} lacks {k}" for r in retired for k in ("slug", "title", "text") if blank(r, k)]
+    out += [f"posts.json: retired {r.get('slug')!r}: link must be text" for r in retired if r.get("link") and blank(r, "link")]
+    out += [f"posts.json: slug {p['slug']!r} must be text" for p in M["posts"] + retired if p.get("slug") and not isinstance(p["slug"], str)]
     slugs = [str(p.get("slug")) for p in M["posts"]]
-    out += [f"posts.json: slug {s!r} is used twice" for s in sorted({s for s in slugs if slugs.count(s) > 1})]
-    for p, slug in zip(M["posts"], slugs):
+    for slug in slugs + [str(r.get("slug")) for r in retired]:
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
             out.append(f"posts.json: slug {slug!r} must be lowercase words joined by hyphens")
-        if re.fullmatch(r"pr-\d+", slug):
-            out.append(f"posts.json: slug {slug!r} is the name of a pull request preview")
+        if re.match(r"pr-\d", slug) or slug in NOT_SERVED:
+            out.append(f"posts.json: slug {slug!r} is kept for previews or the site's own files")
+    out += [f"posts.json: slug {s!r} is used twice" for s in sorted({s for s in slugs if slugs.count(s) > 1})]
+    gone = [r.get("slug") for r in retired]
+    out += [f"posts.json: {s!r} is retired twice, or retired and still a post" for s in gone if s in slugs or gone.count(s) > 1]
+    for p, slug in zip(M["posts"], slugs):
         out += [f"posts.json: {slug} lacks {k}" for k in ("title", "summary", "kind", "published") if blank(p, k)]
         out += [f"posts.json: {slug}: {k} must be text" for k in ("updated", "status_note", "replaced_by") if p.get(k) and blank(p, k)]
         if p.get("kind") and p["kind"] not in KINDS:
@@ -144,8 +151,17 @@ def appendix(p, name):
     return page(re.match(r"# (.+)", text)[1], f"Appendix to: {p['title']}", nav, f'<main class="appendix">\n{body}\n</main>', "../")
 
 
+def retired_page(r):
+    nav = '<nav class="top"><div class="in"><a class="home" href="../">All posts</a><b></b></div></nav>'
+    text = e(r["text"], quote=False)
+    if r.get("link"):
+        text += f' <a href="{e(r["link"])}">{e(r["link"], quote=False)}</a>'
+    return page(r["title"], r["text"], nav, f'<main class="appendix">\n<h1>{e(r["title"], quote=False)}</h1>\n<p>{text}</p>\n</main>', "../")
+
+
 def generated(M):
     out = {"index.html": home(M), "feed.xml": feed(M)}
+    out.update({f"{r['slug']}/index.html": retired_page(r) for r in M.get("retired") or []})
     for p in M["posts"]:
         for name in p.get("appendices") or []:
             out[f"{p['slug']}/{name}.html"] = appendix(p, name)
@@ -165,14 +181,16 @@ class Refs(HTMLParser):
             self.ids.add(a["id"])
         self.css += (a.get("style") or "") + ";"
         self.loads += re.findall(r"(?:https?:)?//[^\s,]+", re.sub(r"data:\S+", "", a.get("srcset") or "")) + [a.get("poster") or "data:"]
-        self.linked += tag == "script" and "src" in a or tag == "link" and "stylesheet" in (a.get("rel") or "").split()
+        self.linked += tag == "script" and "src" in a or tag == "link" and "stylesheet" in (a.get("rel") or "").lower().split()
         if tag == "a" and a.get("href"):
             self.links.append(a["href"])
         elif tag == "link" and a.get("href"):
-            loads = {"stylesheet", "preconnect", "preload", "icon", "modulepreload"} & set((a.get("rel") or "").split())
+            loads = {"stylesheet", "preconnect", "preload", "icon", "modulepreload"} & set((a.get("rel") or "").lower().split())
             (self.loads if loads else self.links).append(a["href"])
-        elif tag in ("script", "img", "iframe", "source", "video", "audio") and a.get("src"):
+        elif tag in ("script", "img", "iframe", "source", "video", "audio", "embed") and a.get("src"):
             self.loads.append(a["src"])
+        elif tag in ("object", "image") and (a.get("data") or a.get("href") or a.get("xlink:href")):
+            self.loads.append(a.get("data") or a.get("href") or a["xlink:href"])
 
 
 def refs(path):
@@ -205,8 +223,8 @@ def link_problems(path, site_url):
             out.append(f"{rel}: no element {u.fragment!r} for link {ref}")
     if r.linked:
         out.append(f"{rel}: links a script or stylesheet file; a page carries its own")
-    css = r.css + "".join(re.findall(r"<style.*?</style>", path.read_text(), re.S))
-    if re.search(r"(?:@import\s*|url\(\s*)['\"]?(?:https?:)?//", css):
+    css = r.css + "".join(re.findall(r"<style.*?</style>", path.read_text(), re.S | re.I))
+    if re.search(r"(?:@import\s*|url\(\s*)['\"]?(?:https?:)?//", css, re.I):
         out.append(f"{rel}: its CSS loads from the network")
     return out
 
@@ -240,26 +258,24 @@ def check(M):
         f = ROOT / name
         if not f.exists() or f.read_text() != text:
             out.append(f"{name}: not what tools/site.py build writes; run it")
-    slugs = {p["slug"] for p in M["posts"]}
+    slugs = {p["slug"] for p in M["posts"] + (M.get("retired") or [])}
     folders = {f.name for f in ROOT.iterdir() if f.is_dir() and f.name not in NOT_SERVED and any(f.rglob("*.html"))}
-    out += [f"{s}/: has pages but no entry in posts.json" for s in sorted(folders - slugs - UNLISTED)]
-    out += [f"NOT_REBUILT names {s!r}, which is not a post" for s in sorted(NOT_REBUILT - slugs)]
+    out += [f"{s}/: has pages but no entry in posts.json" for s in sorted(folders - slugs)]
     titles = {p["slug"]: p["title"] for p in M["posts"]}
     for p in M["posts"]:
         f = ROOT / p["slug"] / "index.html"
         if not f.exists() or not re.search(r"<h[12][ >].*</html>", f.read_text(), re.S):
             out.append(f"posts.json: {p['slug']} has no {p['slug']}/index.html, or one without content")
             continue
-        found = post_problems(p, titles)
-        if p["slug"] not in NOT_REBUILT:
-            out += found
-        elif not found:
-            out.append(f"{p['slug']} is rebuilt; take it out of NOT_REBUILT")
+        out += post_problems(p, titles)
         extra = {f.name for f in f.parent.glob("*.html")} - {"index.html"} - {f"{n}.html" for n in p.get("appendices") or []}
         out += [f"{p['slug']}/{n}: not an appendix in posts.json" for n in sorted(extra)]
+    for r in M.get("retired") or []:
+        extra = {f.name for f in (ROOT / r["slug"]).glob("*") if f.name != "index.html"}
+        out += [f"{r['slug']}/{n}: a retired address holds only its page" for n in sorted(extra)]
     for f in sorted(ROOT.rglob("*")):
         rel = f.relative_to(ROOT)
-        if not f.is_file() or rel.parts[0] in NOT_SERVED | UNLISTED:
+        if not f.is_file() or rel.parts[0] in NOT_SERVED:
             continue
         leaks = sorted(set(PRIVATE.findall(f.read_text(errors="ignore"))))
         out += [f"{rel}: private text {leaks}"] if leaks else []
@@ -279,6 +295,7 @@ def main():
         raise SystemExit("\n".join(problems))
     if sys.argv[1] == "build":
         for name, text in generated(M).items():
+            (ROOT / name).parent.mkdir(exist_ok=True)
             (ROOT / name).write_text(text)
             print(f"wrote {name}")
     else:
