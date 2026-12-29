@@ -1,0 +1,290 @@
+Agent copy of [index.html](index.html), built from the same parts and facts; read this instead of the HTML.
+
+Explainer. Published 6 November 2026, updated 9 November 2026.
+
+**Status:** Written before the merge. The change landed as six pull requests, not the four the post describes.
+
+*Hermes architecture · conversation storage*
+
+# How Hermes stores conversations once callers hold stores
+
+Hermes keeps every conversation it has: the session, its messages, the token cost of each turn, and the bookkeeping the gateway needs to route chats to sessions and to decide which process may act on a session. A profile is one Hermes setup with its own folder, its **Hermes home**, which holds its configuration and data; one machine can run several. Each profile keeps its conversations in one SQLite database file, `state.db`, in its Hermes home.
+
+On `main`, every part of Hermes that stores conversations works with `SessionDB`: one class over SQLite, assembled from mixins spread over 21 modules. Some parts also run their own SQL on its connections or open the file themselves, and the rules for waiting on a busy file and for what may run inside a transaction are spread across them.
+
+After four pull requests, every caller holds a **store**: the SQLite backend opened on one profile's data. The store's type is the **storage interface**, the list of what Hermes may ask storage to do, in Hermes's own terms: save a message, claim a turn (take a session's next queued message and start running it), list sessions. The **SQLite backend** implements the interface. It holds every statement, the schema, the connections and how concurrent writers wait, and it does what `main` does today. Every query Hermes runs on conversation storage goes through a store. Outside the stores stay only a few direct copies of database files (Today beside after says which, and why), some of `main`'s code that nothing calls, and three small shared SQLite helper modules.
+
+**Why this shape.** Storage changes in one place. A second backend, PostgreSQL for example, implements the interface and is named in the one module that assembles storage; no caller changes. The rules for concurrent writers are kept in the backend instead of in every caller.
+
+Today every caller works with SessionDB and some go around it; after, each caller holds a store for one profile, and every query on conversation storage goes through a store
+
+**Figure f1: Today every caller works with SessionDB and some go around it; after, each caller holds a store for one profile, and every query on conversation storage goes through a store**
+
+State `Today on main`:
+
+| Piece | What it does |
+|---|---|
+| Callers | CLI, TUI, gateway, agent, cron and tools all work with SessionDB |
+| Going around it | the gateway runs its own SQL on SessionDB's connections; the CLI opens the file itself |
+| SessionDB | one class over SQLite: statements, schema, connections, how writers wait |
+| Files | work/state.db and personal/state.db, picked by the Hermes home in effect |
+| Rules | how to wait for a busy file, and what may run inside a transaction: decided in SessionDB and again by each caller that opens its own connection |
+
+State `After the four pull requests`:
+
+| Piece | What it does |
+|---|---|
+| 1 Callers | each holds a store for one profile; the gateway serves both profiles, so it holds both stores |
+| 2 Storage interface | the type of the store |
+| 3 Stores | one for work and one for personal: the SQLite backend opened on that profile's state.db, the profile fixed when it was opened |
+| 4 SQLite backend | the code every store runs |
+| 5 Boundary rules | stated by the interface, kept by every backend: a transaction never runs caller code; errors come back as Hermes's own types; every operation works from a thread or an event loop |
+
+The callers are the same in both halves. `work` and `personal` are invented profile names. Purple arrows show two of the ways callers go around `SessionDB` today: the gateway runs its own SQL on its connections, and CLI commands open the file themselves. After the change each caller's arrow goes to the store it holds; the gateway serves both profiles, so it holds both stores. Each process opens its own stores; the figure draws one per profile. The storage interface is the type of every store, not a step a call passes through, and the SQLite backend is the code every store runs. Not drawn: the direct copies of database files that stay outside the stores, `main`'s code that nothing calls, and the shared SQLite helper modules; Today beside after gives each its reason.
+
+The five pieces, and what each one never does:
+
+| Piece | Owns | Never does |
+|---|---|---|
+| 1 Callers | what to store and when, and which profile's store to use | run their own queries: every query Hermes runs on conversation storage goes through a store (Today beside after lists the direct file copies that stay outside) |
+| 2 Storage interface | the operations Hermes may ask for, in 22 repositories grouped in six interface areas, and the error types they raise | mention SQL, connections or transactions |
+| 3 Profile-bound store | one profile's data: the profile is part of the store, fixed when it is opened | act on another profile: no operation can name one, and the store never reads the Hermes home in effect |
+| 4 SQLite backend | every statement, the schema, the connections, how concurrent writers wait, and file maintenance (backup, restore, repair) | run caller code inside a transaction |
+| 5 Boundary rules | three rules the interface states and every backend keeps: no caller code in a transaction, Hermes's own errors, every operation callable from a thread or an event loop | depend on SQLite |
+
+## 1 Callers
+
+A caller is any part of Hermes that stores conversations. Each one holds a store and calls its operations; none of them knows which database is underneath. Code that needs a store opens one through `persistence_assembly`, the one module through which application code opens storage (section 3); code that is handed a store, such as the agent in a gateway turn, uses the one it was handed.
+
+| Caller | Asks storage, for example | How it gets its store |
+|---|---|---|
+| **Gateway**: the long-running process that connects Hermes to messaging platforms such as Telegram and Discord; the API server is one of its platforms | which session a chat belongs to; queue an incoming message; save a turn's messages | keeps one store for each profile it serves, picked from the Hermes home in effect when it reaches its storage, and hands each turn the store of the profile the turn serves |
+| **Agent**: the loop that runs one turn, calling the model and the tools | create the session; save each step's messages; record token use; end the session | is handed a store by the code that starts the turn, and opens its own when it is started without one |
+| **CLI**: the `hermes` command, its interactive mode, and the dashboard, a local web page the command serves | list, search and export a profile's sessions | opens the store of the profile it runs as; a read-only store for commands that only read |
+| **TUI**: the terminal interface, served by its own backend process, the TUI gateway, which the desktop app also talks to | the same session data as the CLI | opens the store of the session's profile; a read-only store to watch for changes |
+| **Cron**: scheduled jobs | what a job's turn stores | opens the store of the profile the job belongs to |
+| **Tools**: the agent's tools, such as session search and delegation to another agent; ACP, the adapter through which code editors run Hermes, and the plugins that ship with Hermes sit with them | search past sessions; record a delegated task | opens the store of the profile it acts for, read-only when it only searches |
+
+## 2 The storage interface
+
+The storage interface is the list of what Hermes may ask storage to do, written from what callers do today. A store carries it as **repositories**: one object per kind of data, reached as an attribute of the store, such as `store.messages` or `store.admissions`. A repository's methods are its **operations**, named in Hermes's terms. The 22 repositories are grouped in six **interface areas**:
+
+A store carries 22 repositories in six interface areas, and nothing on it is shaped like SQLite
+
+**Figure f2: A store carries 22 repositories in six interface areas, and nothing on it is shaped like SQLite**
+
+State `one store`:
+
+| Interface area | What it holds | Repositories |
+|---|---|---|
+| conversation | the session, its transcript, search over it, which session continues which, token cost | sessions, messages, search, lineage, usage, usage_analytics |
+| workers | writes for a worker: an agent turn running in its own process | worker_executions |
+| gateway | which chat or chat topic maps to which session, and the hosted rooms | routing, hosted_rooms, hosted_room_attachments, hosted_room_driver, hosted_room_peers, hosted_room_policy, hosted_room_replicas |
+| core | store health, and the types every interface area shares | health |
+| authority | who may act on a session now: its queued inputs, and the claims that let one process run it for a limited time | admissions, bindings, coordination, runtime |
+| housekeeping | work no turn waits on: export, import, pruning, profile rename | maintenance, profile_identity, state_meta |
+| Not in the interface | SQL, connections, cursors, a transaction a caller opens, caller functions run inside a write |  |
+
+Hosted rooms are the shared rooms of Hosted Bot Mode; section 4 says where they are stored.
+
+| A call on a store | What it does |
+|---|---|
+| `store.sessions.create(spec)` | start a session |
+| `store.messages.append_batch(session_id, messages)` | save a batch of messages to a session's transcript |
+| `store.admissions.claim(...)` | claim the oldest queued input of a session, which starts a turn on it |
+| `store.sessions.list_sessions(...)` | list the profile's sessions |
+| `store.search.search_messages(query)` | search the profile's transcripts |
+
+The 22 repositories have 499 operations between them. There are that many because each operation is one thing a caller does today rather than a general query. Every operation also has an awaitable form, reached through `store.aio` (section 5). No operation takes a connection, a cursor or SQL, and a caller cannot open a transaction: a change that must happen all at once is one operation on the repository that owns it. No repository operation takes a function either; section 5 shows why.
+
+The interface also defines the error types operations raise (section 5). It comes with a reference backend that keeps its data in memory, which pins down what each operation means apart from SQLite, and with a contract suite: tests written against the interface alone, which every backend must pass.
+
+Beside the interface sits **file maintenance**: backup, restore, repair, vacuum and the journal mode, work on a database file as a whole. It is a separate admin interface that a backend may offer, opened on its own and not among the 499 operations; a backend without it says so when asked. The SQLite backend offers it, and `hermes backup` and restore use it for each profile's `state.db`; Today beside after names the direct copies that stay outside it. It is not the `maintenance` repository of the housekeeping interface area, whose operations prune, archive, export and import sessions.
+
+Rules about sessions that involve no storage at all live in their own small package, `session_rules/`: pure session rules that every backend and the callers share. They are not the boundary rules of section 5.
+
+## 3 The profile-bound store
+
+A store is opened for one profile, and the profile is part of the store: code handed a store acts on that profile's data on any thread, and no operation can name another profile. Code that opens a store without naming a profile still takes it from the Hermes home in effect where it opens, as `main` does where it opens `SessionDB`.
+
+Application code opens a store with `open_persistence(scope)`, in `persistence_assembly`. The scope, a `ProfileScope`, names the profile by its Hermes home; `profile_scope()` builds one from a profile's name or folder or, given neither, from the Hermes home in effect where it runs. Opening a store fixes its profile. The backend and the file are touched on first use, or at once when the opener asks (`eager=True`), as the gateway, the agent, cron and the TUI gateway do. Within one process, every writable opener of one profile shares that profile's store. A read-only store, opened with `open_persistence_reader`, is built for its opener alone (section 4).
+
+On `main` the file is picked each time a `SessionDB` is created, from the Hermes home in effect where that code runs: the Hermes home set for the running code, which the gateway sets for each profile it serves, falling back to the process's own. A `SessionDB` created where the setting is not carried reaches the process's profile:
+
+A store handed on with a call keeps its profile on any thread; code that opens a store picks the profile where it opens
+
+**Figure f3: A store handed on with a call keeps its profile on any thread; code that opens a store picks the profile where it opens**
+
+State `Today`:
+
+| Where | What happens | File reached |
+|---|---|---|
+| the handler | sets the Hermes home to personal and creates SessionDB() | personal/state.db, as meant |
+| a helper thread | the setting is not carried across, so SessionDB() falls back to the process's profile, work | work/state.db, the wrong file |
+
+State `After`:
+
+| Where | What happens | File reached |
+|---|---|---|
+| the handler | takes the store for personal, opened once | personal/state.db |
+| a helper thread | gets the store with the call | personal/state.db |
+
+Left: the handler's own `SessionDB()` finds `personal/state.db`, but a helper thread that does not carry the setting creates a `SessionDB()` that falls back to the profile the process was started as. Right: the handler hands its store on with the call, so the thread the call runs on no longer matters. The left panel's case can still happen where code opens a store on a thread without the setting: a `profile_scope()` that names no profile takes the process's profile there.
+
+So a store handed on keeps its profile, while code that opens its own store on a thread without the setting can still reach the process's profile, as in the left panel. A process that serves several profiles holds one store per profile and picks the store for the profile it is acting for. The gateway keeps one store per file, picked from the Hermes home in effect when it reaches its storage. When the **session authority**, the part of the gateway that decides who may act on a session, starts for a profile, it refuses a store whose file is not under that profile's Hermes home.
+
+## 4 The SQLite backend
+
+The SQLite backend implements every repository, and a store is this backend opened on one profile's file. It holds every statement, the schema, the connections and how concurrent writers wait, and it does what `main` does today. A check called **the SQL map** pairs each of its statements with the `main` statement it came from and states the reason for every difference; it passes with no unexplained difference, and PR 4 removes it once the stack lands, because the `main` code it compares with is deleted by PR 3. Its schema is `main`'s, and so are the holder's waits (below).
+
+Inside a process, the backend keeps one **holder** for each profile's `state.db`: the object that holds that file's writer connection, its write lock and its read connections. The backend's **registry** is its per-process record of that one holder per file, and hands it out. Every writable store on the file uses that one holder, so writers in one process take turns there. A read-only store builds its own read-only holder, which never writes, creates, migrates or repairs the file. Between processes, SQLite itself lets one writer at a time hold a file's write lock. A write that finds the file busy pauses for a short random time and runs again, until its patience runs out.
+
+Writers on one profile's state.db take turns at its holder inside a process, and at SQLite's write lock between processes
+
+**Figure f4: Writers on one profile's state.db take turns at its holder inside a process, and at SQLite's write lock between processes**
+
+State `writers`:
+
+| Writer | Process | Goes through | Waits at |
+|---|---|---|---|
+| Discord turn, for personal, on a thread | gateway | the store and holder for personal/state.db | nobody else: it has its own file |
+| Telegram turn, for work, on a thread | gateway | the store for work | the holder for work/state.db |
+| API request, for work, on the event loop | gateway | the thread pool, then the store for work | the holder for work/state.db |
+| CLI command, for work, on its thread | CLI | its own store and holder for work/state.db | SQLite's write lock, where the two processes meet |
+
+The Telegram turn and the API request both serve `work`, so they share the gateway's store for `work` and take turns at its holder. The CLI is a separate process with its own holder for the same file, so it and the gateway meet at SQLite's write lock. A read-only store, which the CLI opens for commands that only read, has a read-only holder of its own and is not drawn. The Discord turn uses another file and waits for neither. Awaited calls run on the backend's thread pool, one per process. `shared-state.db` is not drawn: it has no holder (below).
+
+Hosted rooms are stored partly in each profile's `state.db` and partly in `shared-state.db`, one file at the root of the installation that every profile reaches. `shared-state.db` has no holder: each write to it opens its own connection under one lock per file per process, so writes from one process still take turns, and processes meet at SQLite's write lock as before.
+
+Three small shared SQLite helper modules sit outside the backend: connection settings, classifying SQLite errors, and the text users see about a storage failure. The backend imports them, and so do other parts of Hermes, such as the gateway, the CLI's backup commands and the agent's compressor; the other SQLite files Hermes keeps (kanban, projects, the API server's run-idempotency file) are outside this change.
+
+The holder's waits are `main`'s values. Hosted-room writes to `state.db`, which on `main` retried on their own connections, now wait with the holder (up to 10 s), a difference PR 3 lists.
+
+| Wait or limit | `main` | After |
+|---|---|---|
+| How long a write keeps trying while the file is busy | 20 s; 60 s for transcript writes, whose failure ends the turn; 0.5 s for activity writes (the periodic note that a running turn is alive), which the next note repeats | the same |
+| Pause between tries | 20-150 ms at random; after 2 s, 250 ms-1 s | the same |
+| How long a read waits for a busy file | 5 s | the same |
+| Read connections | 8 per file, 24 per process | the same |
+| How long the two ledgers wait to write: the delivery ledger, the gateway's record of each reply until the platform has it, and the delegation ledger, the record of tasks an agent hands to agents running in the background. On `main` each writes on its own connection | 10 s | 10 s, inside the backend |
+
+## 5 The boundary rules
+
+The boundary rules are three rules that the interface states and every backend keeps. They are not a separate piece of code: a second backend takes them on with the interface, and a caller can rely on them without knowing which backend it runs on.
+
+### A transaction never runs caller code
+
+A transaction is a group of writes the database applies all together or not at all. While one is open for writing it holds the file's write lock, and every other writer waits. On `main`, callers can hand `SessionDB` a function to run inside its write transaction, and 21 places in callers do. That function runs while the lock is held, and when the file is busy, `SessionDB` runs the whole function again.
+
+Today a caller's function runs while the write lock is held, and again on a retry; after, only the backend's statements do
+
+**Figure f5: Today a caller's function runs while the write lock is held, and again on a retry; after, only the backend's statements do**
+
+State `Today on main`:
+
+| Under the write lock | If the file is busy |
+|---|---|
+| open the write transaction, run the caller's function (its own SQL and checks), commit | the whole function runs again, caller code included |
+
+State `After`:
+
+| Under the write lock | If the file is busy |
+|---|---|
+| open the write transaction, run the backend's statements, commit; the caller decided first and passed the result as a value | only the backend's statements run again |
+
+After the change no repository operation takes a function. What such a function checked before writing is now one of two kinds. A check of database state (who owns a session, whether that owner is still the current one, who belongs to a hosted room) is a condition the operation evaluates inside its own transaction, so the check and the write cannot be separated. A check of process memory (is the gateway shutting down) is made by the caller just before the call and passed in as a value, so that state can change between the check and the write. PR 3 lists where that changes an outcome: the two shutdown cases under What differs.
+
+### Errors come back as Hermes's own types
+
+The backend turns every SQLite error into one of the interface's error types, so callers catch Hermes's own types without importing SQLite: `StoreContention` when the file stays busy, `DiskFull`, `CorruptStoreError`, `StoreUnavailable` when the file cannot be opened, and others, 35 classes under one root, `PersistenceError`. Text Hermes prints for users keeps the class names `main` prints. A traceback or log line shows the interface's classes, with the SQLite error as the cause; PR 3 lists that as a difference.
+
+### Every operation works from a thread or an event loop
+
+An event loop runs many tasks on one thread, so a call that blocks stops every task on it. Storage is reached from long-lived event loops in the gateway (the API server runs on the gateway's loop, as one of its platforms), in the dashboard's web server and in the ACP adapter. Every operation therefore has two forms. Called plainly from a thread, `store.messages.append_batch(...)` runs where it is called. Awaited on a loop, `await store.aio.messages.append_batch(...)` runs the same operation on the backend's thread pool (PR 2 calls it the executor), one per process with as many threads as the machine has processors plus 4, at most 32, and the loop goes on with other tasks meanwhile.
+
+## One request, from the caller to the file
+
+A gateway turn saving its messages, followed band by band after the change and on `main`:
+
+After the change the agent calls an operation on the profile's store, and the backend's repository writes through the file's holder; on main the agent calls SessionDB
+
+**Figure f6: After the change the agent calls an operation on the profile's store, and the backend's repository writes through the file's holder; on main the agent calls SessionDB**
+
+State `the path`:
+
+| Level | main | After the four pull requests |
+|---|---|---|
+| caller | gateway: picks the turn's file from the Hermes home in effect; hands the agent its SessionDB | gateway: picks the turn's store from the Hermes home in effect; hands it to the agent |
+| caller | agent: after each step, calls SessionDB's append_messages_batch(...) | agent: after each step, calls the store's messages.append_batch(...) |
+| profile's store | SessionDB: one per file, kept by the gateway; its method runs the write itself | the profile's store: one per file, kept by the gateway; its type is the storage interface |
+| backend | SessionDB._execute_write: one write transaction; waits up to 60 s while the file is busy | SQLiteMessageRepository: the backend's messages repository, through the file's holder: one write transaction, waits up to 60 s if busy |
+| file | state.db: in the Hermes home the gateway picked | state.db: in the store's profile's Hermes home |
+
+Traced at PR 3 `4443605f8e` and at main `ed1afb082e`. The 60-second wait is the same on both sides: a transcript write that fails ends the turn, so it gets the longest patience.
+
+The top of the trace is the same on both trees. The gateway picks the turn's file from the Hermes home in effect when it reaches its storage, keeps one `SessionDB` or one store per file, and hands it to the turn's agent. What changes is the path below the agent: it calls an operation on the profile's store, whose type is the storage interface, and the backend's messages repository runs it through the file's holder, in one write transaction with `main`'s 60-second patience. On `main` the agent calls a method of `SessionDB`, which runs the transaction itself.
+
+## Today beside after
+
+|  | On `main` | After PR 3 |
+|---|---|---|
+| Who reaches storage, and how | 329 production files use `SessionDB`, import its modules or open its files | callers hold stores: 134 production files open one through `persistence_assembly`, and the rest, such as the agent, are handed a store by the code that starts them |
+| SQL outside the storage code | 113 places in 55 files run their own SQL on `SessionDB`'s connections, 86 of them in the gateway | every query Hermes runs on conversation storage goes through a store. Left as `main` has it rather than deleted here: 2 calls into `SessionDB`'s connections in one gateway media function, in a branch written for `main`'s `SessionDB` that no production caller reaches, and the SQL of `main`'s hosted-room code that nothing calls |
+| Database files opened outside the storage code | 38 places in 24 files | 7 in all. Of these, 5 are direct copies: of database files other than a store's own `state.db`, and the desktop app's pre-flight copy, which uses only the standard library so it runs when Hermes cannot import. `hermes backup` and restore of a store's own `state.db` go through the backend's file maintenance (section 2). The other 2 are in `main`'s hosted-room code that nothing calls. |
+| Shared SQLite helper modules outside the backend | spread through `SessionDB`'s modules and its callers | three small modules (connection settings, classifying SQLite errors, the text users see about a storage failure), imported by the backend and by other parts of Hermes (section 4) |
+| Which profile's file a call reaches | the one named by the Hermes home in effect where the `SessionDB` was created | the profile fixed when the store was opened; the code that opens a store may take it from the Hermes home in effect there |
+| How writers wait for a busy file | `SessionDB`, and separately the delivery ledger, the delegation ledger and hosted rooms on their own connections | the backend's holder, with `main`'s values; hosted-room writes now wait with it (section 4) |
+| What runs inside a write transaction | caller functions, from 21 places | the backend's own statements |
+| Errors callers catch | `main`'s own error classes and SQLite's | Hermes's 35 error types |
+| The old store's code | 63 modules, 27,531 lines | the `SessionDB` class is removed; one module stays, the stand-in for outside plugins: 414 lines (below) |
+
+## What stays the same
+
+| For | What stays the same |
+|---|---|
+| Users | The same files: `state.db` in each profile's Hermes home, and `shared-state.db` at the root of the installation for hosted rooms. The same schema, version 32, and the same full-text index, version 3. Text Hermes prints for users about a storage failure names the same error classes, apart from the lines listed under What differs. |
+| Operators | The same waits and connection limits (the table in section 4), apart from the hosted-room writes named there, and the same files to back up. |
+| Plugin authors | Plugins that import `hermes_state`, `SessionDB`'s module on `main`, keep working through a stand-in. The `SessionDB` class is removed; its name survives only in the stand-in, which forwards the names the plugin guide lists to stores and warns once per process; any other name raises an error that points at the guide. It is due to be removed in v0.26.0; the latest release on `main` is v0.22.7. Plugin context engines, outside code that compresses a conversation's context, are handed the stand-in's `SessionDB` on the same profile's store. |
+
+Each pull request's description carries its proof: PR 1's contract suite on the reference backend; PR 2's contract suite and own tests on the SQLite backend, and the SQL map, which PR 4 removes once the stack lands because it compares with code PR 3 deletes; PR 3's end-to-end suite, which drives Hermes as a user does on `main` and on PR 3 and compares what each records, and the whole test tree.
+
+### What differs
+
+What users see differs only in some shutdown edge cases and a few lines of text Hermes prints; operators also see a few changes in logs and database files; PR 3 lists every one with its reason. Among them:
+
+- Text: a traceback or log line names the interface's error classes; one dashboard message says "the session store" where `main` named `SessionDB`; `/model` in a messaging chat now shows its context warning, which `main`'s check never showed.
+- Shutdown: a message that arrives as the gateway starts shutting down is handed to the session's next owner instead of refused, and a turn caught between its claim and its start goes back to the queue. Both come from a check of process memory made before the write (section 5).
+- Leftover files: an empty `state.db-wal` and `state.db-shm` sometimes stay beside `state.db` after an interactive CLI chat, and `hermes uninstall --data` then lists them. It is a shutdown timing race both trees have, seen more often at PR 3 (23 of 72 runs, against 5 of 82 on `main`); the stored data is the same.
+
+## How it lands
+
+The change lands as four pull requests, and callers move only onto code that has already been checked: PR 1 and PR 2 add code that nothing in Hermes uses yet, and PR 3 moves the callers onto it.
+
+Callers stay on SessionDB until the backend exists and serves it, then move one caller group at a time, and SessionDB goes last
+
+**Figure f7: Callers stay on SessionDB until the backend exists and serves it, then move one caller group at a time, and SessionDB goes last**
+
+State `steps`:
+
+| Piece | main | PR 1 | PR 2 | PR 3, first commit | PR 3, group by group | PR 3, last commit | v0.26.0 (planned) |
+|---|---|---|---|---|---|---|---|
+| callers use | SessionDB | SessionDB: nothing uses the interface yet | SessionDB: nothing opens the backend yet | SessionDB: now on the backend's holder | stores: group by group; SessionDB for the rest | stores | stores |
+| storage interface | not yet | added: and a reference backend held in memory | in place | in place | in place | in place | in place |
+| SQLite backend | not yet | not yet | added: its statements checked against main's | in use: its holder serves SessionDB | in use: serves the stores and SessionDB | in use: serves every store | in use |
+| SessionDB | SessionDB: the old store's code spans 63 modules | SessionDB: unchanged | SessionDB: unchanged | SessionDB: runs on the backend's holder and registry | SessionDB: serves the groups not moved yet | SessionDB (removed) |  |
+| stand-in for plugins |  |  |  |  |  | hermes_state: forwards the listed names to stores; warns | removed (planned) |
+
+PR 3 moves the callers in six caller groups, in this order: the agent; the tools, ACP, plugins and cron; the TUI gateway; the CLI; the gateway; then evals and scripts. Its first commit puts `SessionDB` on the backend's holder and registry, so callers that have moved and callers that have not share one holder per file while the move is under way. Hermes is not meant to run at every commit in between, since a moved caller group expects a store where one not yet moved still passes a `SessionDB`. What holds at every commit is checked there: the tree imports and collects its tests, and the mixed-caller cases (a process using `SessionDB` and stores together) pass at every commit that still has `SessionDB`, commits 1 to 23. The whole test tree and the end-to-end comparison run at its head.
+
+PR 4 removes what has no use once the first three have landed. Its first commit deletes the tests that compare the backend with `main`'s old store: they can run only against a checkout of the code PR 3 deletes, and CI skips them. 52 files go and 46 are trimmed, 15,271 lines in all. The SQL map goes next (31 files, 14,768 lines). Last goes the code that opened a second handle on the file behind an object that is not a store; after PR 3 only its own tests reach it (2 files go and 11 change, 297 lines removed). The stand-in for outside plugins stays until v0.26.0, and so does the reference backend, which keeps the contract suite running on more than one backend.
+
+| Pull request | What it makes true | What is checked (the proof is in its description) |
+|---|---|---|
+| PR 1: the interface | the interface, its reference backend held in memory, and the contract suite exist; nothing in Hermes imports them | the contract suite on the reference backend |
+| PR 2: the SQLite backend | the backend exists; nothing opens it yet | the contract suite and the backend's own tests on the backend; the SQL map against `main`, which PR 4 removes once the stack lands because it compares with code PR 3 deletes |
+| PR 3: the callers | callers hold stores, with the exceptions under Today beside after; the `SessionDB` class is removed, and its name survives only in the stand-in for outside plugins | at every commit, imports, test collection and the mixed-caller cases; at its head, the end-to-end suite against `main` and the whole test tree; every difference from `main`, with its reason |
+| PR 4: the cleanup | the checks that compared with the old store, and the code that only served the move, are gone; Hermes's behaviour does not change | at its head, the backend's and the contract suite's tests, the tests of every file that imports a module it changes, and the project's checks |
+
+Measured at main `ed1afb082e`, PR 1 `b53ed25af9`, PR 2 `fa1ffc78e9`, PR 3 `4443605f8e` and PR 4 `a6a86fddb7`; the `hermes uninstall --data` counts at main `5e7c2b254d` and PR 3 `5976e0f439`. [PR 1's coverage table](coverage.html) names what replaces each `SessionDB` method, own-SQL call and direct open on `main`. [The comparison with main's store](compare.html) reports the SQL map and the tests that run each operation on the backend and on `main`'s `SessionDB`. Figures drawn with p5.js 1.11.3, inlined; the page makes no network request.
+
+*Built 2026-12-29 17:11 CET from: the page as published on 2026-11-09, measured at the pins. Pins: hermes-agent main ed1afb082e; pull requests at b53ed25af9, fa1ffc78e9, 4443605f8e and a6a86fddb7. *

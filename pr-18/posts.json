@@ -1,0 +1,45 @@
+{
+  "site": {
+    "title": "yoniebans",
+    "url": "https://yoniebans.github.io",
+    "description": "Concepts, patterns, and field notes from building with AI agents."
+  },
+  "posts": [
+    {
+      "slug": "storage-refactor-verified",
+      "title": "Black-box tests and battery: the storage refactor, before and after the merge",
+      "summary": "How the Hermes storage refactor was checked on both sides of the merge. No black-box case broke, existing data stayed intact, and the one regression, about 1 ms on opening a session, is mostly fixed.",
+      "kind": "Report",
+      "published": "2026-11-20"
+    },
+    {
+      "slug": "agent-guardrails",
+      "title": "Giving a coding agent the right rules at the moment it edits",
+      "summary": "Where the rules for changing hermes-agent live, how they reach a coding agent, and what it takes for rules about ownership to reach it too.",
+      "kind": "Explainer",
+      "published": "2026-11-11",
+      "updated": "2026-11-12"
+    },
+    {
+      "slug": "hermes-storage",
+      "title": "How Hermes stores conversations once callers hold stores",
+      "summary": "The storage interface, the profile-bound store and the SQLite backend, with one gateway turn followed to the database file.",
+      "kind": "Explainer",
+      "published": "2026-11-06",
+      "updated": "2026-11-09",
+      "status_note": "Written before the merge. The change landed as six pull requests, not the four the post describes.",
+      "appendices": [
+        "coverage",
+        "compare"
+      ]
+    }
+  ],
+  "retired": [
+    {
+      "slug": "hermes-architecture",
+      "title": "The Hermes Architecture site is retired",
+      "text": "It described Hermes v0.16.0, and Hermes has changed too much since for it to be a guide. Its source is still on GitHub.",
+      "link": "https://github.com/yoniebans/hermes-architecture"
+    }
+  ]
+}
