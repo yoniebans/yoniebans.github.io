@@ -106,7 +106,7 @@ Hermes: `agent/subdirectory_hints.py:187`, called from `agent/tool_executor.py:1
 
 Every design here has the same three layers. **Sources** are where a rule is written down. A **map** says which source applies to which file. **Channels** carry the rule to whoever needs it: the agent at the start of a session, the agent when it touches a file, a check that fails the build, a comment on the PR. Switch between the three states; the boxes that appear are what each one adds.
 
-Controls: StateTodayWith playbooksWith this page's additions
+Controls: State / Today / With playbooks / With this page's additions
 
 **Figure f1: Sources, map and channels in three states**
 
@@ -178,7 +178,7 @@ An agent is asked: **add a `/purge-empty` command that deletes empty sessions, i
 
 At step 5 the agent makes the mistake this page is about: it opens `state.db` with `sqlite3` and runs its own DELETE. The code works in a test. It also skips both safety checks, and in the rewired CLI it goes round the gateway, the only process allowed to write sessions. Follow the steps in each state. The map on the left is real files; the panel on the right is everything the agent has been handed so far.
 
-Controls: StateTodayWith playbooks+ resource pages and a check+ the resolver, Step1234567
+Controls: State / Today / With playbooks / + resource pages and a check / + the resolver, Step / 1 / 2 / 3 / 4 / 5 / 6 / 7
 
 **Figure f2: One task in seven steps, in four states**
 
@@ -275,7 +275,14 @@ Playbooks, surface pages and resource pages, all in the proposal's format. The o
 
 The agent's write to `hermes_cli/cli_session_mixin.py` adds a `sqlite3.connect` on `state.db`. The path matches only the CLI page, already sent. The added lines match the storage page's signal, so the result of that same write comes back with this attached:
 
-[route: hermes_cli/cli_session_mixin.py · matched by: sqlite3 on state.db in the lines you added] MUST Never open state.db with sqlite3. Session data goes through the store you hold: self._session_db. MUST To delete an empty session, call self._session_db.delete_session_if_empty: it checks and deletes in one transaction and skips sessions a turn is using (already used at cli_session_mixin.py:526). TEST scripts/run_tests.sh tests/hermes_state/ READ website/docs/developer-guide/session-storage.md § Write Contention Handling, if you change locking.
+```
+[route: hermes_cli/cli_session_mixin.py · matched by: sqlite3 on state.db in the lines you added]
+MUST  Never open state.db with sqlite3. Session data goes through the store you hold: self._session_db.
+MUST  To delete an empty session, call self._session_db.delete_session_if_empty: it checks and deletes
+      in one transaction and skips sessions a turn is using (already used at cli_session_mixin.py:526).
+TEST  scripts/run_tests.sh tests/hermes_state/
+READ  website/docs/developer-guide/session-storage.md § Write Contention Handling, if you change locking.
+```
 
 Illustrative output: the resolver is not built. The rule text comes from `session-storage.md`, `hermes_state_sessions.py:1802` and the line in the CLI that already makes the right call.
 
@@ -376,4 +383,4 @@ A two-week trial
 
 Week one: `scripts/route` over about eight pages, the labelled test set, and a replay over a month of merged PRs to see how often each page fires. Week two: the Hermes plugin, a small agent trial on four tasks, and the review agent run offline. G1 to G3 can go in alongside, whatever the trial shows.
 
-*Built 2026-12-29 17:11 CET from: git reads of the hermes-agent repository at the pin, the playbooks proposal, version 0.3. Pins: hermes-agent e2a0b3292bf4. *
+*Built 2026-12-29 18:29 CET from: git reads of the hermes-agent repository at the pin, the playbooks proposal, version 0.3. Pins: hermes-agent e2a0b3292bf4. *
