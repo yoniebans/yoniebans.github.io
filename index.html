@@ -1,75 +1,54 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>yoniebans</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css">
-  <style>
-    /* Landing overrides */
-    body { min-height: 100vh; }
-    .landing { max-width: 720px; margin: 0 auto; padding: 80px 24px; }
-    .landing-title { font-size: 2rem; font-weight: 700; margin-bottom: 8px; }
-    .landing-subtitle { color: var(--text-dim); font-size: 1rem; margin-bottom: 48px; }
-    .post-list { display: flex; flex-direction: column; gap: 16px; }
-    .post-card {
-      display: block;
-      padding: 20px 24px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      text-decoration: none;
-      color: inherit;
-      transition: border-color 0.2s, background 0.2s;
-    }
-    .post-card:hover {
-      border-color: var(--accent);
-      background: var(--surface-elevated);
-    }
-    .post-card__title { font-size: 1.1rem; font-weight: 600; margin-bottom: 4px; }
-    .post-card__desc { font-size: 0.9rem; color: var(--text-dim); line-height: 1.5; }
-    .post-card__date { font-size: 0.78rem; color: var(--text-dim); opacity: 0.6; margin-top: 8px; }
-  </style>
-  <script src="/theme.js"></script>
-</head>
-<body>
-  <div class="landing">
-    <div class="landing-title">yoniebans</div>
-    <p class="landing-subtitle">Concepts, patterns, and field notes from building with AI agents.</p>
-
-    <div class="post-list">
-      <a class="post-card" href="/atlas/">
-        <div class="post-card__title">The Atlas — making tacit knowledge shared</div>
-        <div class="post-card__desc">Every experienced developer carries an understanding of their system that goes beyond docs and code. The atlas makes that tacit knowledge concrete — a shared artifact both human and AI agent read, write, and trust.</div>
-        <div class="post-card__date">April 2026</div>
-      </a>
-
-      <a class="post-card" href="https://yoniebans.github.io/hermes-architecture/">
-        <div class="post-card__title">Hermes Architecture</div>
-        <div class="post-card__desc">C4 system design, data model, interaction sequences, and documentation map for the Hermes agent platform. Four views into one system — from 30,000 feet to individual message flows.</div>
-        <div class="post-card__date">April 2026</div>
-      </a>
-
-      <a class="post-card" href="/hermes-storage/">
-        <div class="post-card__title">Hermes conversation storage</div>
-        <div class="post-card__desc">How Hermes stores conversations once every caller holds a store for one profile: the storage interface, the profile-bound store, the SQLite backend and the rules between them, one gateway turn followed to the database file, and how the change lands as four pull requests.</div>
-        <div class="post-card__date">November 2026</div>
-      </a>
-
-      <a class="post-card" href="/agent-guardrails/">
-        <div class="post-card__title">Agent guardrails for hermes-agent</div>
-        <div class="post-card__desc">Where the rules for changing hermes-agent live, how they reach a coding agent, and what it takes for rules about ownership and seams to reach it too: a level-by-channel model, one task followed through, and how the parts stay fresh.</div>
-        <div class="post-card__date">November 2026</div>
-      </a>
-
-      <a class="post-card" href="/storage-refactor-verified/">
-        <div class="post-card__title">Black-box tests and battery: the storage refactor, before and after the merge</div>
-        <div class="post-card__desc">How the Hermes storage refactor was checked before and after it merged: black-box tests that compare what both trees leave behind, and a power-user battery run with a scripted model and with real models. No black-box case broke, existing data stayed intact, and the one regression, about 1 ms on opening a session, is mostly fixed.</div>
-        <div class="post-card__date">November 2026</div>
-      </a>
-    </div>
-  </div>
-</body>
-</html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>yoniebans</title>
+<meta name="description" content="Concepts, patterns, and field notes from building with AI agents.">
+<link rel="alternate" type="application/atom+xml" href="feed.xml">
+<style>
+:root{--paper:#f7f5f0;--card:#fffdf9;--ink:#1b2333;--muted:#566070;--line:#dcd6ca;--blue:#3d5f9e;--navy:#1f2a44;--gold:#7f5900;--red:#b03030;--green:#1f7a45;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+*{box-sizing:border-box}
+html,body{background:var(--paper);color:var(--ink);margin:0;font:16px/1.55 var(--sans)}
+a{color:var(--blue)}
+code{font-family:var(--mono);font-size:.86em;background:#ece6da;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+nav.top{position:sticky;top:0;z-index:5;background:rgba(247,245,240,.95);border-bottom:1px solid var(--line)}
+nav.top .in{max-width:1120px;margin:0 auto;padding:10px 24px;display:flex;gap:6px 16px;flex-wrap:wrap;font-size:14px}
+nav.top b{margin-right:auto}
+nav.top a{color:var(--muted);text-decoration:none}nav.top a:hover{color:var(--ink)}
+main{max-width:1120px;margin:0 auto;padding:0 24px 40px}
+h1{font-size:42px;line-height:1.1;margin:0 0 16px;letter-spacing:-.02em;max-width:900px}
+h2{font-size:28px;line-height:1.2;margin:0 0 8px;letter-spacing:-.01em}
+h3{font-size:16px;margin:0 0 6px}
+p{margin:0}
+.lede{font-size:19px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:14px;background:var(--card);margin-top:18px}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#efebe3;font-weight:600}
+nav.top a.md{font-family:var(--mono);font-size:12px}
+nav.top a.home{font-weight:600;color:var(--ink)}
+main.home,nav.home .in{max-width:920px}
+.intro{padding:64px 0 34px;border-bottom:1px solid var(--line)}
+.posts{list-style:none;margin:0;padding:0}
+.posts li{display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;padding:30px 0;border-bottom:1px solid var(--line)}
+.posts h2{font-size:22px;line-height:1.25}
+.posts h2 a{color:var(--ink);text-decoration:none}.posts h2 a:hover{color:var(--blue);text-decoration:underline}
+.posts p{color:var(--muted)}
+.posts p.note{margin-top:10px;font-size:14px;color:var(--gold)}
+.meta{font-size:14px;color:var(--muted);padding-top:4px}
+.meta > *{display:block}
+.meta .kind{font-weight:600;color:var(--blue)}
+.appendix{padding-top:34px}
+.appendix h2{margin:40px 0 12px}.appendix h3{margin:28px 0 8px}
+.appendix p,.appendix ul,.appendix ol{max-width:860px;margin:0 0 16px}
+.appendix pre{background:#ece6da;border-radius:8px;padding:14px 16px;overflow-x:auto}
+.appendix pre code{padding:0;background:none;overflow-wrap:normal}
+.scroll{overflow-x:auto;margin:18px 0}.scroll table{margin:0}.scroll td,.scroll th{min-width:110px}.scroll code{overflow-wrap:normal}
+html{scroll-padding-top:60px}
+@media(max-width:700px){html{scroll-padding-top:0}nav.top{position:static}h1{font-size:32px}.posts li{grid-template-columns:1fr;gap:8px}.meta{display:flex;flex-wrap:wrap;gap:2px 12px}}
+</style></head><body>
+<nav class="top home"><div class="in"><b></b><a href="feed.xml">Feed</a><a href="https://github.com/yoniebans">GitHub</a></div></nav>
+<main class="home"><header class="intro"><h1>yoniebans</h1><p class="lede">Concepts, patterns, and field notes from building with AI agents.</p></header>
+<ul class="posts">
+<li><div class="meta"><span class="kind">Report</span><time datetime="2026-11-20">20 November 2026</time></div><div><h2><a href="storage-refactor-verified/">Black-box tests and battery: the storage refactor, before and after the merge</a></h2><p>How the Hermes storage refactor was checked on both sides of the merge. No black-box case broke, existing data stayed intact, and the one regression, about 1 ms on opening a session, is mostly fixed.</p></div></li>
+<li><div class="meta"><span class="kind">Explainer</span><time datetime="2026-11-11">11 November 2026</time><span>Updated 12 November 2026</span></div><div><h2><a href="agent-guardrails/">Giving a coding agent the right rules at the moment it edits</a></h2><p>Where the rules for changing hermes-agent live, how they reach a coding agent, and what it takes for rules about ownership to reach it too.</p></div></li>
+<li><div class="meta"><span class="kind">Explainer</span><time datetime="2026-11-06">6 November 2026</time><span>Updated 9 November 2026</span></div><div><h2><a href="hermes-storage/">How Hermes stores conversations once callers hold stores</a></h2><p>The storage interface, the profile-bound store and the SQLite backend, with one gateway turn followed to the database file.</p><p class="note">Written before the merge. The change landed as six pull requests, not the four the post describes.</p></div></li>
+</ul></main>
+</body></html>
