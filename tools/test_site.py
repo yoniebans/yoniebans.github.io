@@ -102,6 +102,8 @@ CASES = [
     ("retired address of the tools", lambda r: retire(r, slug="tools"), False, "kept for previews or"),
     ("retired link is a number", lambda r: retire(r, link=7), False, "link must be text"),
     ("old page left at a retired address", lambda r: (r / "hermes-architecture" / "old.html").write_text("x"), False, "holds only its page"),
+    ("numbered file in a folder", lambda r: new_post(r, "<p>docker/cont-init.d/015-supervise-perms, migrations/001-create-sessions-table.sql</p>"), True, None),
+    ("work item folder on its own", lambda r: new_post(r, "<p>039-workflow-primitives-first</p>"), True, "private text"),
     ("ordinary numbers", lambda r: new_post(r, "<p>A 10,000-line file, 0.005-second steps, 007-style names.</p>"), True, None),
     ("stylesheet and style in capitals", lambda r: new_post(r, "<STYLE>@import 'https://f.example.com';</STYLE>"), True, "CSS loads"),
     ("drawing that loads an image", lambda r: new_post(r, '<svg><image href="https://example.com/x.png"/></svg>'), True, "from the network"),
