@@ -188,10 +188,10 @@ State `Today`:
 
 | Step | What the agent does | What it is handed | Shared-state rule in context | What that means |
 |---|---|---|---|---|
-| 1 | Session starts | AGENTS.md (root), routing table | no | The root AGENTS.md loads. It names hermes_state.py as the SessionDB facade. It never says how session data may be reached. |
-| 2 | Read commands.py | hermes_cli/AGENTS.md: 4-step recipe, no docs or regen steps | no | hermes_cli/AGENTS.md loads. Its recipe has four steps: registry, CLI handler, gateway handler, saved settings. It doesn't mention docs or the two generated files. |
+| 1 | Session starts | AGENTS.md (root), routing table (11,349 characters) | no | The root AGENTS.md loads. It names hermes_state.py as the SessionDB facade. It never says how session data may be reached. |
+| 2 | Read commands.py | hermes_cli/AGENTS.md: 4-step recipe, no docs or regen steps (18,152 characters) | no | hermes_cli/AGENTS.md loads. Its recipe has four steps: registry, CLI handler, gateway handler, saved settings. It doesn't mention docs or the two generated files. |
 | 3 | Write the CLI handler | nothing new | no | Same folder, already seen. Nothing new loads. |
-| 4 | Write the gateway handler | gateway/AGENTS.md | no | First call into gateway/, so its AGENTS.md loads. |
+| 4 | Write the gateway handler | gateway/AGENTS.md (18,075 characters) | no | First call into gateway/, so its AGENTS.md loads. |
 | 5 | Delete with raw sqlite3 | nothing new | no | The mistake. Nothing loaded so far mentions how state.db may be reached. |
 | 6 | Run the checks | FAIL docs drift: add a row to slash-commands.md; FAIL parity: gateway-command-parity.md is stale, run the generator; FAIL desktop: desktop-slash-registry.json is stale, run the dump | no | Three checks fail, each naming its fix. The agent fixes them. None of them is about state.db. |
 | 7 | Open the PR | PR: red until the three are fixed, then green with the raw delete | no | The raw delete ships unless the reviewer remembers session-storage.md. |
@@ -203,10 +203,10 @@ State `With playbooks`:
 
 | Step | What the agent does | What it is handed | Shared-state rule in context | What that means |
 |---|---|---|---|---|
-| 1 | Session starts | AGENTS.md (root), with the generated index | no | The root now carries a generated index. "Before adding or changing a slash command" points at one playbook. |
+| 1 | Session starts | AGENTS.md (root), with the generated index (11,349 characters) | no | The root now carries a generated index. "Before adding or changing a slash command" points at one playbook. |
 | 2 | Read commands.py | slash-command playbook, opened by the agent: all 5 steps, 3 tests; hermes_cli/AGENTS.md: recipe replaced by a link | no | The agent opens the playbook the index named, if it chooses to. It lists all five steps and the three tests that fail if one is skipped. |
 | 3 | Write the CLI handler | nothing new | no | Nothing new loads. |
-| 4 | Write the gateway handler | gateway/AGENTS.md | no | gateway/AGENTS.md loads. The playbook already listed this step. |
+| 4 | Write the gateway handler | gateway/AGENTS.md (18,075 characters) | no | gateway/AGENTS.md loads. The playbook already listed this step. |
 | 5 | Delete with raw sqlite3 | nothing new | no | The same mistake. A page about slash commands has no reason to mention state.db. |
 | 6 | Run the checks | docs drift, parity and desktop registry pass | no | The playbook covered every step, so the three pass first time. Nothing checks state.db. |
 | 7 | Open the PR | PR comment: matched the slash-command playbook. Green, with the raw delete | no | The comment lists the playbook. The raw delete ships unless the reviewer remembers session-storage.md. |
@@ -216,10 +216,10 @@ State `+ resource pages and a check`:
 
 | Step | What the agent does | What it is handed | Shared-state rule in context | What that means |
 |---|---|---|---|---|
-| 1 | Session starts | AGENTS.md (root), with the generated index; resource line: "state.db: only through the storage layer (SessionDB on main); never sqlite3" | yes | The index also lists shared resources. One line says state.db is only reached through the storage layer. The rule is in context before any code is read. |
+| 1 | Session starts | AGENTS.md (root), with the generated index (11,349 characters); resource line: "state.db: only through the storage layer (SessionDB on main); never sqlite3" | yes | The index also lists shared resources. One line says state.db is only reached through the storage layer. The rule is in context before any code is read. |
 | 2 | Read commands.py | slash-command playbook, opened by the agent: all 5 steps, 3 tests; hermes_cli/AGENTS.md: recipe replaced by a link | yes | Same as with playbooks: the agent has to choose to open the playbook. |
 | 3 | Write the CLI handler | nothing new | yes | Nothing new loads. |
-| 4 | Write the gateway handler | gateway/AGENTS.md | yes | gateway/AGENTS.md loads. |
+| 4 | Write the gateway handler | gateway/AGENTS.md (18,075 characters) | yes | gateway/AGENTS.md loads. |
 | 5 | Delete with raw sqlite3 | nothing new | yes | The rule has been in context since step 1, so the mistake is less likely. If it happens anyway, step 6 catches it. |
 | 6 | Run the checks | docs drift, parity and desktop registry pass; FAIL placement: raw sqlite3 on state.db; call SessionDB.delete_session_if_empty | yes | The three pass. The placement check fails and names the call to use instead. |
 | 7 | Open the PR | PR comment: matched the playbook and the state.db page. Red until fixed | yes | The PR can't go green with the raw delete in it. |
@@ -229,10 +229,10 @@ State `+ the resolver`:
 
 | Step | What the agent does | What it is handed | Shared-state rule in context | What that means |
 |---|---|---|---|---|
-| 1 | Session starts | AGENTS.md (root), with the generated index; resource line: "state.db: only through the storage layer (SessionDB on main); never sqlite3" | yes | Same as before: the index, plus the one-line resource list. |
+| 1 | Session starts | AGENTS.md (root), with the generated index (11,349 characters); resource line: "state.db: only through the storage layer (SessionDB on main); never sqlite3" | yes | Same as before: the index, plus the one-line resource list. |
 | 2 | Read commands.py | resolver, read commands.py: slash-command playbook (5 steps, 3 tests); hermes_cli/AGENTS.md: recipe replaced by a link | yes | No choice involved: the resolver sees the read of commands.py and attaches the slash-command playbook to the result. |
 | 3 | Write the CLI handler | nothing new | yes | The resolver runs again. Nothing in the written lines matches anything new, so it adds nothing. |
-| 4 | Write the gateway handler | gateway/AGENTS.md; resolver, gateway files: nothing new (already sent) | yes | gateway/AGENTS.md loads. The resolver has already sent the slash-command playbook this session, so it does not send it twice. |
+| 4 | Write the gateway handler | gateway/AGENTS.md (18,075 characters); resolver, gateway files: nothing new (already sent) | yes | gateway/AGENTS.md loads. The resolver has already sent the slash-command playbook this session, so it does not send it twice. |
 | 5 | Delete with raw sqlite3 | resolver, on this write: "never sqlite3 on state.db; use self._session_db.delete_session_if_empty"; agent replaces the raw delete with delete_session_if_empty | yes | The resolver reads the lines this write adds, sees sqlite3 opening state.db, and attaches the storage rule to this write's result, naming the call to use. The agent fixes it in its next edit. |
 | 6 | Run the checks | docs drift, parity, desktop registry and placement all pass | yes | Everything passes, including the placement check, because the raw delete was already gone. The check is still there for agents and tools the resolver does not reach. |
 | 7 | Open the PR | PR comment: matched pages; review agent finds nothing to flag. Green | yes | The review agent runs the same resolver on the diff, checks it against the pages it returns, and has nothing to flag. |
