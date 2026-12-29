@@ -27,7 +27,7 @@ NOT_SERVED = {".git", ".github", "tools"}
 # Paths and item names from the owner's machine. The /site build refuses more, by name.
 PRIVATE = re.compile(r"(?<!\w)/(?:Users|home)/\w+|~/\.hermes/data|~/(?:work|source)/|@session:"
                      r"|\b(?:specs|bugs|reviews)/\d{3}-[\w-]+|\b(?:[Ss]pec|[Bb]ug|[Rr]eview) \d{3}\b|\blocal-[0-9a-f]{16,}"
-                     r"|\b(?:[Ss]pecs|[Bb]ugs|[Rr]eviews) 0\d\d\b|(?<![\w,.-])0\d\d-[a-z]\w*-[\w-]+")
+                     r"|\b(?:[Ss]pecs|[Bb]ugs|[Rr]eviews) 0\d\d\b|(?<![\w,./-])0\d\d-[a-z]\w*-[\w-]+")
 e = html.escape
 
 
